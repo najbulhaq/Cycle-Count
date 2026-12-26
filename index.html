@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f4f6;color:#111827}
+  header{background:#1f2937;color:#fff;padding:14px 16px;position:sticky;top:0;z-index:5}
+  header h1{margin:0;font-size:18px}
+  header small{opacity:.75}
+  main{padding:12px;max-width:640px;margin:auto}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px;color:#374151}
+  input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:8px;font-size:16px;background:#fff}
+  .row{display:flex;gap:8px}.row>div{flex:1}
+  .timebox{display:flex;gap:6px}.timebox button{flex:0 0 auto}
+  button{border:0;border-radius:8px;padding:11px 14px;font-size:15px;font-weight:600;cursor:pointer}
+  .btn-sec{background:#e5e7eb;color:#111827}
+  .btn-pri{background:#2563eb;color:#fff;width:100%;padding:14px;font-size:17px}
+  .btn-pri:disabled{background:#93c5fd}
+  .sku{border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-top:10px}
+  .sku.ok{border-color:#16a34a;background:#f0fdf4}
+  .sku.short{border-color:#dc2626;background:#fef2f2}
+  .sku .nm{font-weight:700}
+  .sku .meta{font-size:13px;color:#4b5563;margin-top:2px;word-break:break-all}
+  .sku .qty{font-size:14px;margin-top:4px}
+  .tog{display:flex;gap:8px;margin-top:10px}
+  .tog button{flex:1;background:#f3f4f6;border:2px solid #e5e7eb}
+  .tog .a.on{background:#16a34a;border-color:#16a34a;color:#fff}
+  .tog .s.on{background:#dc2626;border-color:#dc2626;color:#fff}
+  .shortbox{display:none;margin-top:8px}
+  .sku.short .shortbox{display:flex;gap:8px;flex-wrap:wrap}
+  .shortbox select{flex:1 1 100%}
+  .shortbox input{flex:1 1 40%}
+  .bar{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-bottom:6px}
+  .msg{padding:12px;border-radius:8px;margin-bottom:12px;display:none}
+  .msg.err{background:#fee2e2;color:#991b1b;display:block}
+  .msg.ok{background:#dcfce7;color:#166534;display:block}
+  .muted{color:#6b7280;font-size:14px}
+  .searchrow{display:flex;gap:8px}.searchrow input{flex:1}
+  .scanbtn{background:#111827;color:#fff;font-size:20px;padding:8px 14px}
+  .sku.hit{outline:3px solid #f59e0b}
+  #scanStatus,#binStatus,#infoStatus{font-size:14px;margin-top:6px;min-height:18px}
+  .tabs{display:flex;gap:6px;margin-top:10px}
+  .tabs button{flex:1;background:#374151;color:#d1d5db;padding:9px}
+  .tabs button.on{background:#fff;color:#111827}
+  .pinfo{border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-top:10px}
+  .pinfo table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+  .pinfo th,.pinfo td{text-align:left;padding:7px 6px;border-bottom:1px solid #f3f4f6}
+  .pinfo td.q,.pinfo th.q{text-align:right}
+  .pinfo tr.cur td{background:#fef3c7;font-weight:700}
+</style>
+</head>
+<body>
+<header><h1>📦 Cycle Count</h1><small id="sub">Loading…</small>
+  <div class="tabs"><button type="button" id="tbCC" class="on" onclick="showTab('cc')">📦 Cycle Count</button><button type="button" id="tbInfo" onclick="showTab('info')">🔎 Product Info</button></div>
+</header>
+<main>
+  <div id="msg" class="msg"></div>
+
+  <div id="tabInfo" style="display:none">
+    <div class="card">
+      <label>Product scan karo ya SKU / Barcode / naam likho</label>
+      <div class="searchrow">
+        <input type="search" id="infoSearch" placeholder="🔍 SKU code / barcode / naam" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();lookupInfo(this.value);}">
+        <button type="button" class="scanbtn" onclick="openInfoScan()" title="Product scan">📷</button>
+      </div>
+      <button type="button" class="btn-sec" style="width:100%;margin-top:8px" onclick="lookupInfo($('infoSearch').value)">Info dekho</button>
+      <div id="infoStatus" class="muted"></div>
+    </div>
+    <div id="infoList"></div>
+  </div>
+
+  <div id="tabCC">
+
+  <div class="card">
+    <label>Date</label>
+    <input type="date" id="date">
+    <label>Picker Name</label>
+    <select id="pickerSel" style="display:none"></select>
+    <input type="text" id="pickerTxt" placeholder="Apna naam likho" style="display:none">
+    <div class="row">
+      <div><label>Start Time</label>
+        <div class="timebox"><input type="time" id="start"><button class="btn-sec" type="button" onclick="setNow('start')">Now</button></div></div>
+    </div>
+    <div class="row">
+      <div><label>End Time</label>
+        <div class="timebox"><input type="time" id="end"><button class="btn-sec" type="button" onclick="setNow('end')">Now</button></div></div>
+    </div>
+    <label>Bin</label>
+    <div class="searchrow">
+      <input type="search" id="binSearch" placeholder="🔍 Bin type ya scan karo" autocomplete="off" autocapitalize="characters" oninput="onBinType()" onkeydown="if(event.key==='Enter'){event.preventDefault();matchBin(this.value);}">
+      <button type="button" class="scanbtn" onclick="openBinScan()" title="Bin scan">📷</button>
+    </div>
+    <div id="binStatus" class="muted"></div>
+    <select id="bin" onchange="loadBin()" style="margin-top:6px"><option value="">— Bin select karo —</option></select>
+  </div>
+
+  <div class="card" id="skuCard" style="display:none">
+    <div class="bar"><b id="binTitle"></b><span id="progress" class="muted"></span></div>
+    <div class="searchrow">
+      <input type="search" id="search" placeholder="🔍 SKU name / code / barcode" oninput="scanHit=-1;render()" onkeydown="if(event.key==='Enter'){event.preventDefault();matchCode(this.value);}">
+      <button type="button" class="scanbtn" onclick="openScan()" title="SKU scan">📷</button>
+    </div>
+    <input type="file" id="scanFile" accept="image/*" capture="environment" style="display:none" onchange="onScanPhoto(this)">
+    <div id="scanStatus" class="muted"></div>
+    <div style="margin-top:8px"><button class="btn-sec" type="button" onclick="markAll()">✅ Baaki sab Available mark karo</button></div>
+    <div id="skuList"></div>
+  </div>
+
+  <button class="btn-pri" id="submitBtn" onclick="submit()" disabled>Submit Count</button>
+  <p class="muted" style="text-align:center">Har SKU par ✅ Available (system jitna mila) ya ❌ Not Available mark karo, phir Short / Damage / Sold aur uski qty bharo.</p>
+  </div>
+</main>
+
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+let items = [];
+let scanHit = -1;
+let countedToday = [];
+let allBins = [];
+let scanMode = 'sku';
+let binTimer = null;
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+function nowHM(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes());}
+function setNow(id){$(id).value=nowHM();}
+function showMsg(t,type){const m=$('msg');m.textContent=t;m.className='msg '+type;window.scrollTo(0,0);}
+function clearMsg(){$('msg').className='msg';}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+function init(){
+  google.script.run.withSuccessHandler(d=>{
+    $('date').value = d.today;
+    setNow('start');
+    countedToday = d.countedToday || [];
+    if(d.pickers.length){
+      const s=$('pickerSel'); s.style.display='block';
+      s.innerHTML='<option value="">— Naam select karo —</option>'+d.pickers.map(p=>`<option>${esc(p)}</option>`).join('');
+      const saved=localStorage.getItem('cc_picker'); if(saved && d.pickers.includes(saved)) s.value=saved;
+    } else {
+      $('pickerTxt').style.display='block'; $('pickerTxt').value=localStorage.getItem('cc_picker')||'';
+    }
+    fillBins(d.bins);
+    $('sub').textContent = d.bins.length + ' bins available';
+  }).withFailureHandler(e=>showMsg(e.message,'err')).getInitData();
+}
+
+function fillBins(bins){
+  allBins = bins.slice();
+  renderBinOptions();
+}
+function normBin(s){return String(s||'').toUpperCase().replace(/\s+/g,'');}
+function renderBinOptions(){
+  const q=normBin($('binSearch').value), cur=$('bin').value;
+  const list=q ? allBins.filter(b=>normBin(b).includes(q)) : allBins;
+  const head = q ? `— ${list.length} bin match —` : '— Bin select karo —';
+  $('bin').innerHTML='<option value="">'+head+'</option>'+
+    list.map(b=>`<option value="${esc(b)}">${esc(b)}${countedToday.includes(b)?'  ✓ (count ho chuka)':''}</option>`).join('');
+  if(cur && list.includes(cur)) $('bin').value=cur;
+}
+function findBin(text){
+  const t=normBin(text); if(!t) return '';
+  let b=allBins.find(x=>normBin(x)===t);
+  if(b) return b;
+  const part=allBins.filter(x=>normBin(x).includes(t) || t.includes(normBin(x)));
+  return part.length===1 ? part[0] : '';
+}
+function onBinType(){
+  renderBinOptions();
+  clearTimeout(binTimer);
+  const t=normBin($('binSearch').value);
+  const exact=allBins.find(x=>normBin(x)===t);
+  if(exact && exact!==$('bin').value) binTimer=setTimeout(()=>pickBin(exact),600);
+  else if(!t) $('binStatus').textContent='';
+}
+function matchBin(text){
+  clearTimeout(binTimer);
+  if(!String(text||'').trim()) return;
+  const b=findBin(text);
+  if(!b){
+    renderBinOptions();
+    $('binStatus').innerHTML='⚠️ <b>'+esc(text)+'</b> naam ka bin nahi mila. Dropdown se select karo.';
+    if(navigator.vibrate) navigator.vibrate([80,60,80]);
+    return;
+  }
+  pickBin(b);
+}
+function pickBin(b){
+  $('binSearch').value=b; renderBinOptions(); $('bin').value=b;
+  $('binStatus').innerHTML='✅ Bin mila: <b>'+esc(b)+'</b>'+(countedToday.includes(b)?' (aaj count ho chuka hai)':'');
+  if(navigator.vibrate) navigator.vibrate(60);
+  loadBin();
+}
+function openBinScan(){scanMode='bin'; $('scanFile').value=''; $('scanFile').click();}
+
+function loadBin(){
+  clearMsg();
+  const bin=$('bin').value;
+  items=[]; $('skuCard').style.display='none'; updateProgress();
+  if(!bin) return;
+  $('skuList').innerHTML='<p class="muted">Loading…</p>'; $('skuCard').style.display='block';
+  $('binTitle').textContent='Bin: '+bin;
+  google.script.run.withSuccessHandler(rows=>{
+    items=rows.map(r=>Object.assign(r,{status:'',reason:'',issueQty:'',remarks:''}));
+    $('search').value=''; scanHit=-1; $('scanStatus').textContent=''; render();
+    $('skuCard').scrollIntoView({behavior:'smooth',block:'start'});
+  }).withFailureHandler(e=>showMsg(e.message,'err')).getSkusForBin(bin);
+}
+
+function render(){
+  const q=$('search').value.trim().toLowerCase();
+  const html=items.map((it,i)=>{
+    if(q && ![it.name,it.code,it.barcode].join(' ').toLowerCase().includes(q)) return '';
+    const cls=(it.status==='Available'?'ok':it.status==='NA'?'short':'')+(i===scanHit?' hit':'');
+    return `<div class="sku ${cls}" id="sku${i}">
+      <div class="nm">${esc(it.name)}</div>
+      <div class="meta">Code: ${esc(it.code)} &nbsp;|&nbsp; Barcode: ${esc(it.barcode)}</div>
+      <div class="qty">System Qty: <b>${esc(it.qty)}</b></div>
+      <div class="tog">
+        <button type="button" class="a ${it.status==='Available'?'on':''}" onclick="setStatus(${i},'Available')">✅ Available</button>
+        <button type="button" class="s ${it.status==='NA'?'on':''}" onclick="setStatus(${i},'NA')">❌ Not Available</button>
+      </div>
+      <div class="shortbox">
+        <select onchange="items[${i}].reason=this.value;render()">
+          <option value="">— Short / Damage / Sold select karo —</option>
+          ${['Short','Damage','Sold'].map(r=>`<option ${it.reason===r?'selected':''}>${r}</option>`).join('')}
+        </select>
+        <input type="number" inputmode="numeric" min="1" max="${esc(it.qty)}" placeholder="${it.reason?esc(it.reason)+' qty kitni?':'Qty kitni?'}" value="${esc(it.issueQty)}" oninput="items[${i}].issueQty=this.value;updateProgress()">
+        <input type="text" placeholder="Remarks" value="${esc(it.remarks)}" oninput="items[${i}].remarks=this.value">
+      </div>
+    </div>`;
+  }).join('');
+  $('skuList').innerHTML = items.length ? (html || '<p class="muted">Koi match nahi mila.</p>') : '<p class="muted">Is bin me koi SKU nahi hai.</p>';
+  updateProgress();
+}
+
+function setStatus(i,s){
+  items[i].status=s; if(s==='Available'){items[i].reason='';items[i].issueQty='';}
+  if(scanHit===i && s==='Available'){scanHit=-1; $('search').value=''; $('scanStatus').textContent='✅ Marked. Agla scan karo.';}
+  render();
+}
+function markAll(){items.forEach(it=>{if(!it.status) it.status='Available';}); render();}
+
+function updateProgress(){
+  const done=items.filter(i=>i.status).length, sh=items.filter(i=>i.status==='NA').length;
+  $('progress').textContent = items.length ? `${done}/${items.length} marked · ${sh} not available` : '';
+  $('submitBtn').disabled = !items.length || done < items.length;
+}
+
+function picker(){return ($('pickerSel').style.display==='block'?$('pickerSel').value:$('pickerTxt').value).trim();}
+
+function submit(){
+  clearMsg();
+  if(!$('end').value) setNow('end');
+  const bad=items.find(i=>i.status==='NA' && (!i.reason || !(Number(i.issueQty)>0)));
+  if(bad){showMsg('Not Available SKU par Short/Damage/Sold select karo aur qty bharo: '+(bad.code||bad.name),'err');return;}
+  const over=items.find(i=>i.status==='NA' && Number(i.issueQty)>Number(i.qty));
+  if(over && !confirm((over.code||over.name)+': '+over.reason+' qty ('+over.issueQty+') system qty ('+over.qty+') se zyada hai. Phir bhi submit karein?')) return;
+  const p={date:$('date').value, picker:picker(), start:$('start').value, end:$('end').value, bin:$('bin').value,
+           items:items.map(i=>({name:i.name,code:i.code,barcode:i.barcode,qty:i.qty,status:i.status==='NA'?i.reason:i.status,issueQty:i.issueQty,remarks:i.remarks}))};
+  if(!p.date||!p.picker||!p.start||!p.end||!p.bin){showMsg('Date, Picker Name, Start/End time aur Bin bharo.','err');return;}
+  if(p.end < p.start && !confirm('End time Start time se pehle hai. Phir bhi submit karein?')) return;
+  const btn=$('submitBtn'); btn.disabled=true; btn.textContent='Submitting…';
+  localStorage.setItem('cc_picker',p.picker);
+  google.script.run.withSuccessHandler(r=>{
+    showMsg(`✅ Submitted! Bin ${p.bin} · ${r.count} SKUs · ${r.short} not available (ID: ${r.id})`,'ok');
+    if(!countedToday.includes(p.bin)) countedToday.push(p.bin);
+    $('binSearch').value=''; $('binStatus').textContent=''; $('bin').value=''; renderBinOptions();
+    items=[]; $('skuCard').style.display='none'; $('end').value=''; setNow('start');
+    btn.textContent='Submit Count'; updateProgress();
+  }).withFailureHandler(e=>{
+    showMsg('Error: '+e.message,'err'); btn.disabled=false; btn.textContent='Submit Count';
+  }).submitCount(p);
+}
+
+/* ---------- Scan ---------- */
+function norm(s){return String(s||'').trim().toLowerCase();}
+function strip0(s){return norm(s).replace(/^0+/,'');}
+function openScan(){
+  if(!items.length){showMsg('Pehle Bin select karo, phir scan karo.','err');return;}
+  scanMode='sku'; $('scanFile').value=''; $('scanFile').click();
+}
+function matchCode(text){
+  const t=norm(text); if(!t) return;
+  if(!items.length){showMsg('Pehle Bin select karo.','err');return;}
+  let i=items.findIndex(it=>norm(it.barcode)===t||norm(it.code)===t);
+  if(i<0) i=items.findIndex(it=>strip0(it.barcode)&&strip0(it.barcode)===strip0(t));
+  if(i<0){
+    scanHit=-1; $('search').value=''; render();
+    $('scanStatus').innerHTML='⚠️ <b>'+esc(text)+'</b> is bin me nahi hai.';
+    if(navigator.vibrate) navigator.vibrate([80,60,80]);
+    return;
+  }
+  scanHit=i; $('search').value=items[i].code||items[i].barcode; render();
+  $('scanStatus').innerHTML='✅ Mila: <b>'+esc(items[i].name)+'</b> – Available ya Not Available mark karo.';
+  if(navigator.vibrate) navigator.vibrate(60);
+  const el=$('sku'+i); if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function onScanPhoto(input){
+  const f=input.files&&input.files[0]; if(!f) return;
+  const mode=scanMode, st=$(mode==='bin'?'binStatus':mode==='info'?'infoStatus':'scanStatus');
+  st.textContent='🔎 Barcode padh raha hun…';
+  const img=new Image();
+  img.onload=async()=>{
+    try{
+      const max=1600, sc=Math.min(1,max/Math.max(img.width,img.height));
+      const c=document.createElement('canvas'); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      let text='';
+      if('BarcodeDetector' in window){
+        try{const r=await new BarcodeDetector().detect(c); if(r&&r.length) text=r[0].rawValue;}catch(e){}
+      }
+      if(!text && window.ZXing){
+        const hints=new Map(); hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+        const reader=new ZXing.BrowserMultiFormatReader(hints);
+        try{const r=await reader.decodeFromImageUrl(c.toDataURL('image/jpeg',0.9)); text=r.getText();}catch(e){}
+      }
+      if(!text){st.textContent='❌ Barcode nahi padh paaya. Barcode ko paas se, seedha aur saaf photo lo.';return;}
+      if(mode==='bin') matchBin(text); else if(mode==='info'){$('infoSearch').value=text; lookupInfo(text);} else matchCode(text);
+    }finally{URL.revokeObjectURL(img.src);}
+  };
+  img.onerror=()=>{st.textContent='❌ Photo load nahi hui, dobara try karo.';};
+  img.src=URL.createObjectURL(f);
+}
+
+/* ---------- Product Info ---------- */
+function showTab(t){
+  const info=t==='info';
+  $('tabInfo').style.display=info?'block':'none'; $('tabCC').style.display=info?'none':'block';
+  $('tbInfo').className=info?'on':''; $('tbCC').className=info?'':'on';
+  clearMsg(); if(info) setTimeout(()=>$('infoSearch').focus(),50);
+}
+function openInfoScan(){scanMode='info'; $('scanFile').value=''; $('scanFile').click();}
+function lookupInfo(text){
+  const q=String(text||'').trim(); if(!q) return;
+  $('infoStatus').textContent='🔎 Dhundh raha hun…'; $('infoList').innerHTML='';
+  const curBin=$('bin').value;
+  google.script.run.withSuccessHandler(r=>{
+    if(!r.products.length){
+      $('infoStatus').innerHTML='⚠️ <b>'+esc(q)+'</b> Raw Data me nahi mila.';
+      if(navigator.vibrate) navigator.vibrate([80,60,80]); return;
+    }
+    if(navigator.vibrate) navigator.vibrate(60);
+    $('infoStatus').innerHTML=(r.exact?'✅ Product mila':'🔎 '+r.products.length+' product match'+(r.more?' (pehle 20 dikha rahe)':''))+'';
+    $('infoList').innerHTML=r.products.map(p=>`<div class="card pinfo">
+      <div class="nm" style="font-weight:700">${esc(p.name)}</div>
+      <div class="meta muted">Code: ${esc(p.code)} &nbsp;|&nbsp; Barcode: ${esc(p.barcode)}</div>
+      <div style="margin-top:4px">Kul <b>${p.bins.length}</b> bin me mapped · Total System Qty: <b>${esc(p.total)}</b></div>
+      <table><tr><th>Bin Location</th><th class="q">System Qty</th></tr>
+      ${p.bins.map(b=>`<tr class="${b.bin===curBin?'cur':''}"><td>${esc(b.bin)}${b.bin===curBin?' ← abhi wala bin':''}</td><td class="q">${esc(b.qty)}</td></tr>`).join('')}
+      </table></div>`).join('');
+    $('infoSearch').select();
+  }).withFailureHandler(e=>{$('infoStatus').textContent='❌ '+e.message;}).getProductInfo(q);
+}
+
+init();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
