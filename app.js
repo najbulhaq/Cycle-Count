@@ -57,43 +57,71 @@ async function login(ev) {
 }
 
 /* ---------- Dashboard ---------- */
-let dash = null;
+document.head.insertAdjacentHTML('beforeend', `<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.cards div{background:#fff;border-radius:10px;padding:10px;font-size:12px;color:#4b5563}
+.cards b{display:block;font-size:22px;color:#111827}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}.chips button{white-space:nowrap;background:#e5e7eb}
+.chips button.on{background:#1f2937;color:#fff}
+.scroll{max-height:65vh}.scroll th{background:#1f2937;color:#fff}
+.scroll td{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+td.g{background:#dcfce7}td.y{background:#fef9c3}td.o{background:#fde68a}td.r{background:#fee2e2}</style>`);
+$('dTo').closest('.row').insertAdjacentHTML('afterend', '<label>Picker</label><select id="dPick"><option value="">All</option></select>');
+
+let dash = null, view = 'Picker + Date', find = '';
 const baseTab = showTab;
 showTab = t => {
   baseTab(t === 'dash' ? 'info' : t);
   if (t === 'dash') { $('tabInfo').style.display = 'none'; $('tbInfo').className = ''; loadDash(); }
   $('tabDash').style.display = t === 'dash' ? 'block' : 'none';
   $('tbDash').className = t === 'dash' ? 'on' : '';
+  document.querySelector('main').style.maxWidth = t === 'dash' ? '1400px' : '640px';
 };
-const HEAD = {
-  pickers: ['Date', 'Picker', 'Bins', 'SKUs', 'Short', 'Damage', 'Sold', 'Minutes'],
-  racks: ['Rack', 'Status', 'Bins done', 'Last CC'],
-  issues: ['Date', 'Picker', 'Bin', 'SKU code', 'SKU name', 'Type', 'Qty', 'Remarks']
-};
-function table(key, title) {
-  const rows = dash[key];
-  return `<div class="card"><div class="bar"><b>${title}</b><button class="btn-sec" onclick="csv('${key}')">Download CSV</button></div>
-    <div class="scroll">${rows.length ? '<table><tr>' + HEAD[key].map(h => `<th>${h}</th>`).join('') + '</tr>' +
-      rows.map(r => '<tr>' + r.map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>'
-      : '<p class="muted">Is date range me koi data nahi.</p>'}</div></div>`;
-}
 function loadDash() {
   $('dashOut').innerHTML = '<p class="muted">Loading…</p>';
-  api('getDashboard', [{ from: $('dFrom').value, to: $('dTo').value }]).then(d => {
+  api('getDashboard', [{ from: $('dFrom').value, to: $('dTo').value, picker: $('dPick').value }]).then(d => {
     dash = d;
+    const sel = $('dPick').value;
+    $('dPick').innerHTML = '<option value="">All</option>' + d.names.map(n => `<option>${esc(n)}</option>`).join('');
+    $('dPick').value = sel;
     const pct = n => d.bins ? n * 100 / d.bins : 0;
-    $('dashOut').innerHTML = `<div class="card"><b>${d.done} of ${d.bins} bins complete (${pct(d.done).toFixed(1)}%)</b>
+    $('dashOut').innerHTML = `<div class="card"><b>${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
       <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
-      <span class="muted">${d.partial} partial, ${d.bins - d.done - d.partial} pending. Ye current status hai.</span></div>` +
-      table('pickers', 'Picker wise') + table('racks', 'Rack status') + table('issues', 'Short, damage, sold');
+      <span class="muted">Cards, rack aur bin = current status. Filter Picker+Date, Daily Log aur Issues par lagta hai.</span></div>
+      <div class="cards">${d.cards.map(c => `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>
+      <div class="card"><div class="chips">${Object.keys(d.tables).map(k => `<button onclick="setView('${k}')">${k}</button>`).join('')}</div>
+      <div class="searchrow"><input type="search" id="dFind" placeholder="Table me search (rack, bin, naam, status)" oninput="find=this.value;drawTable()">
+      <button class="btn-sec" onclick="csv()">CSV</button></div><div id="dTable"></div></div>`;
+    $('dFind').value = find;
+    drawTable();
   }, e => { $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p>`; });
 }
-function csv(key) {
-  const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const text = [HEAD[key], ...dash[key]].map(r => r.map(q).join(',')).join('\r\n');
+function setView(k) { view = k; find = ''; $('dFind').value = ''; drawTable(); }
+function rowsNow() {
+  const q = find.trim().toLowerCase();
+  return dash.tables[view].rows.filter(r => !q || r.join(' ').toLowerCase().includes(q));
+}
+function tone(c) {
+  return /^Complete($| \()/.test(c) ? 'g' : /^Partial($| \()/.test(c) ? 'y' : /^Pending($| \()/.test(c) ? 'o' : /^Re-count/.test(c) ? 'r' : '';
+}
+function drawTable() {
+  document.querySelectorAll('.chips button').forEach(b => b.className = b.textContent === view ? 'on' : '');
+  const rows = rowsNow(), link = view === 'Picker + Date';
+  $('dTable').innerHTML = `<p class="muted">${rows.length} rows${rows.length > 300 ? ' (pehli 300 dikh rahi hain, CSV me sab)' : ''}${link ? '. Row par tap karo to us din ka Daily Log khulega.' : ''}</p>
+    <div class="scroll"><table><tr>${dash.tables[view].head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>` +
+    rows.slice(0, 300).map((r, i) => `<tr${link ? ` onclick="openDay(${i})"` : ''}>` +
+      r.map(c => `<td class="${tone(String(c))}" title="${esc(c)}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table></div>';
+}
+function openDay(i) {
+  const r = rowsNow()[i];
+  view = 'Daily Log'; find = r[0] + ' ' + r[1]; $('dFind').value = find; drawTable();
+}
+function csv() {
+  const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const text = [dash.tables[view].head, ...rowsNow()].map(r => r.map(q).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
-  a.download = 'cc-' + key + '.csv';
+  a.download = 'cc-' + view.replace(/\W+/g, '-') + '.csv';
   a.click();
 }
 
