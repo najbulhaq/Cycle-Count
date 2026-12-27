@@ -22,11 +22,12 @@ $('tabCC').insertAdjacentHTML('beforebegin', `<div id="tabDash" style="display:n
 
 let auth = null;
 try { auth = JSON.parse(localStorage.getItem('cc_auth')); } catch (e) {}
+if (auth && !auth.store) auth = null;
 
 async function api(fn, args, cred = auth) {
   let j;
   try {
-    const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, user: cred.user, pin: cred.pin }) });
+    const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, store: cred.store, user: cred.user, pin: cred.pin }) });
     j = await r.json();
   } catch (e) { throw new Error('Server se connect nahi hua. Internet aur API URL check karo.'); }
   if (!j.ok) throw new Error(j.error);
@@ -46,11 +47,11 @@ function logout() { localStorage.removeItem('cc_auth'); location.reload(); }
 
 async function login(ev) {
   ev.preventDefault();
-  const cred = { user: $('lu').value.trim(), pin: $('lp').value.trim() };
+  const cred = { store: $('ls').value.trim().toUpperCase(), user: $('lu').value.trim(), pin: $('lp').value.trim() };
   $('lerr').textContent = 'Check ho raha hai…';
   try {
     const u = await api('login', [], cred);
-    localStorage.setItem('cc_auth', JSON.stringify({ ...cred, user: u.name, role: u.role }));
+    localStorage.setItem('cc_auth', JSON.stringify({ ...cred, user: u.name, role: u.role, title: u.title }));
     localStorage.setItem('cc_picker', u.name);
     location.reload();
   } catch (e) { $('lerr').textContent = e.message; }
@@ -82,7 +83,7 @@ const DRILL = {
   'Sold Qty': ['Issues', 0, 5, v => v === 'Sold'],
   'Variance Qty': ['Bin wise', 13, 11, v => Number(v) !== 0]
 };
-let dash = null, open_ = null;
+let dash = null, open_ = null, picked = '', stores = [];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const baseTab = showTab;
 showTab = t => {
@@ -93,9 +94,10 @@ showTab = t => {
   loadDash();
 };
 function loadDash() {
+  const me = ++run; // sirf sabse naye store ka jawab dikhao
   $('dashOut').innerHTML = '<p class="muted">Loading…</p>';
-  api('getDashboard', [{}]).then(d => { dash = d; home(); },
-    e => { $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Dobara try karo</button>`; });
+  api('getDashboard', [{ store: picked }]).then(d => { if (me !== run) return; dash = d; home(); },
+    e => { if (me !== run) return; $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Dobara try karo</button>`; });
 }
 function home() {
   open_ = null;
@@ -151,24 +153,105 @@ function csv() {
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+/* ---------- Manager: store selector ---------- */
+function managerStart() {
+  $('tabDash').insertAdjacentHTML('afterbegin', '<div class="card"><label>Store select karo</label><select id="dStore" onchange="pickStore(this.value)"></select></div>');
+  $('tabCC').style.display = $('tabInfo').style.display = 'none';
+  $('tabDash').style.display = 'block';
+  document.querySelector('main').style.maxWidth = '1400px';
+  api('getStores', []).then(list => {
+    stores = list;
+    if (!list.length) {
+      $('dStore').parentNode.remove();
+      $('dashOut').innerHTML = '<p class="msg err">Aapke naam par koi store nahi mila. Manager tab ka Code aur Store tab ki Sheet ID check karwao.</p>';
+      return;
+    }
+    if (list.length === 1) { // store manager: selector ki zaroorat nahi
+      $('dStore').parentNode.innerHTML = `<b>${esc(list[0].code)} - ${esc(list[0].name)}</b>`;
+      picked = list[0].code;
+      return loadDash();
+    }
+    $('dStore').innerHTML = '<option value="">All stores</option>' + list.map(s => `<option value="${esc(s.code)}">${esc(s.code)} - ${esc(s.name)}</option>`).join('');
+    pickStore('');
+  }, e => { $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p>`; });
+}
+function pickStore(code) {
+  picked = code;
+  $('dStore').value = code;
+  if (code) loadDash(); else allStores();
+}
+/* Ek-ek store load hota hai taaki server timeout na ho */
+let run = 0;
+async function allStores() {
+  const me = ++run;
+  $('dashOut').innerHTML = `<div class="card"><b>All stores</b><p class="muted" id="prog"></p><div class="scroll"><table id="allT"><tr>${
+    ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
+  const sum = Array(8).fill(0);
+  let failed = 0;
+  for (let i = 0; i < stores.length; i++) {
+    const s = stores[i];
+    if (me !== run || picked || !$('prog')) return;
+    $('prog').textContent = `Load ho raha hai ${i + 1}/${stores.length}… row par tap karke store kholo`;
+    let cells;
+    try {
+      const d = await api('getDashboard', [{ store: s.code }]), c = Object.fromEntries(d.cards);
+      cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%', c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'], d.tables.Changes.rows.length];
+      cells.forEach((v, k) => { sum[k] += Number(v) || 0; });
+    } catch (e) { cells = [e.message]; failed++; }
+    if (me !== run || picked || !$('allT')) return;
+    $('allT').insertAdjacentHTML('beforeend', `<tr onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`);
+  }
+  sum[2] = (sum[0] ? sum[1] * 100 / sum[0] : 0).toFixed(1) + '%';
+  $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`);
+  $('prog').textContent = `${stores.length} stores. Row par tap karke store kholo.` + (failed ? ` ${failed} store load nahi hue, TOTAL me shamil nahi.` : '');
+}
+
 if (auth) {
   $('login').remove();
   $('who').textContent = auth.user;
-  if (auth.role === 'admin') {
+  if (auth.role === 'manager') {
+    document.querySelector('.tabs').style.display = 'none';
+    $('sub').textContent = (auth.title || 'Manager') + ' Dashboard';
+    managerStart();
+  } else if (auth.role === 'admin') {
     document.querySelector('.tabs').style.display = 'none';
     $('sub').textContent = 'Admin Dashboard';
     showTab('dash');
   } else init();
 }
 
-/* Pickers: sirf naam select, PIN sirf admin */
+/* Login: Picker = store code + naam, Manager = naam + PIN */
+function loginMode(m) {
+  const mgr = m === 'manager', old = $('lu');
+  $('lmP').className = mgr ? 'btn-sec' : 'btn-pri';
+  $('lmM').className = mgr ? 'btn-pri' : 'btn-sec';
+  $('lsBox').style.display = mgr ? 'none' : 'block';
+  $('ls').value = mgr ? 'HO' : '';
+  $('lp').value = $('lerr').textContent = '';
+  $('lp').required = mgr;
+  $('lp').placeholder = mgr ? 'Apna PIN' : 'PIN mila hai to bharo';
+  const el = document.createElement(mgr ? 'input' : 'select');
+  el.id = 'lu'; el.required = true;
+  if (mgr) { el.autocomplete = 'username'; el.placeholder = 'Apna naam likho'; }
+  old.replaceWith(el);
+  if (!mgr) setNames([]);
+}
+function setNames(names) {
+  $('lu').innerHTML = '<option value="">— Naam select karo —</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
+}
 if (!auth) {
-  $('lp').required = false;
-  $('lp').placeholder = 'Sirf admin ke liye';
-  api('getNames', [], {}).then(names => {
-    const s = document.createElement('select');
-    s.id = 'lu'; s.required = true;
-    s.innerHTML = '<option value="">— Naam select karo —</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
-    $('lu').replaceWith(s);
-  }, e => { $('lerr').textContent = e.message; });
+  $('lu').closest('form').querySelector('label').insertAdjacentHTML('beforebegin', `<div class="row" style="margin-top:12px">
+<button type="button" id="lmP" style="flex:1;width:auto;padding:11px;font-size:15px" onclick="loginMode('picker')">Picker</button>
+<button type="button" id="lmM" style="flex:1;width:auto;padding:11px;font-size:15px" onclick="loginMode('manager')">Manager</button></div>
+<div id="lsBox"><label for="ls">Store code</label><input id="ls" required autocapitalize="characters"></div>`);
+  loginMode('picker');
+  $('ls').onchange = () => {
+    const code = $('ls').value.trim();
+    if (!code) return;
+    if (code.toUpperCase() === 'HO') return loginMode('manager');
+    const same = () => $('ls').value.trim() === code; // purana jawab ignore
+    $('lerr').textContent = 'Naam la raha hai…';
+    api('getNames', [], { store: code }).then(n => { if (same()) { setNames(n); $('lerr').textContent = ''; } },
+      e => { if (same()) { setNames([]); $('lerr').textContent = e.message; } });
+  };
 }
