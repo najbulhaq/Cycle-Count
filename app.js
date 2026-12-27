@@ -97,6 +97,8 @@ const DRILL = {
   'Sold Qty': ['Issues', 0, 5, v => v === 'Sold'],
   'Variance Qty': ['Bin wise', 13, 11, v => Number(v) !== 0]
 };
+/* Ye card dashboard par nahi dikhane. Number server se aate rehte hain, tables me kaam aate hain. */
+const HIDE_CARDS = ['Sold Qty', 'Variance Qty', 'Not Avail SKUs'];
 let dash = null, open_ = null, picked = '', stores = [];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const baseTab = showTab;
@@ -125,7 +127,7 @@ function home() {
   open_ = null;
   const pct = n => d.bins ? n * 100 / d.bins : 0, d = dash;
   const cards = [['Picker Wise Details', new Set(d.tables['Picker + Date'].rows.map(r => r[1])).size],
-    ['New SKU / Qty Increased', d.tables.Changes.rows.length], ...d.cards];
+    ['New SKU / Qty Increased', d.tables.Changes.rows.length], ...d.cards.filter(c => !HIDE_CARDS.includes(c[0]))];
   $('dashOut').innerHTML = `<div class="card"><b>${d.round > 1 ? 'Round ' + d.round + ': ' : ''}${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
     <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
     ${d.raw ? `<p style="margin:8px 0;font-size:14px;color:${rawOld(d.raw) ? '#b45309' : '#15803d'}">${rawOld(d.raw) ? '⚠️' : '✅'} Raw Data last updated: <b>${esc(rawText(d.raw))}</b></p>` : ''}
