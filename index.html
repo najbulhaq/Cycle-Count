@@ -113,7 +113,6 @@
     </div>
     <input type="file" id="scanFile" accept="image/*" capture="environment" style="display:none" onchange="onScanPhoto(this)">
     <div id="scanStatus" class="muted"></div>
-    <div style="margin-top:8px"><button class="btn-sec" type="button" onclick="markAll()">✅ Mark all remaining as Available</button></div>
     <div id="skuList"></div>
   </div>
 
@@ -128,6 +127,7 @@ let items = [];
 let scanHit = -1;
 let countedToday = [], recount = [];
 let binRows = {}, binTags = {}, binFilter = 'all', firstLoad = true;
+let token = '', openedAt = 0;
 let autoDate = '', startTouched = false, autoEnd = false, loadNo = 0;
 let allBins = [];
 let scanMode = 'sku';
@@ -143,7 +143,7 @@ function putDrafts(d){try{localStorage.setItem(draftKey(),JSON.stringify(d));}ca
 function saveDraft(){
   const bin=$('bin').value; if(!bin||!items.length) return;
   const d=drafts();
-  if(items.some(i=>i.status)) d[bin]={day:autoDate,at:Date.now(),start:$('start').value,date:$('date').value,items};
+  if(items.some(i=>i.status)) d[bin]={day:autoDate,at:Date.now(),start:$('start').value,date:$('date').value,token,openedAt,items};
   else delete d[bin];
   putDrafts(d);
 }
@@ -160,12 +160,13 @@ function clearMsg(){$('msg').className='msg';}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /* Bins aur SKU list phone me bhi rakhte hain: app khulte hi dikhe, taaza data peeche se aata hai */
-function snapKey(){return 'cc_snap_'+((typeof auth!=='undefined'&&auth)?auth.store+'_'+auth.user:'');}
+function snapKey(){return 'cc_snap1_'+((typeof auth!=='undefined'&&auth)?auth.store:'');}   // poore store ki ek hi list, har picker ki alag nahi
+function cleanSnaps(){try{Object.keys(localStorage).filter(k=>k.startsWith('cc_snap')&&k!==snapKey()).forEach(k=>localStorage.removeItem(k));}catch(e){}}
 function localDay(){const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
 function init(){
-  let old=null;
+  let old=null; cleanSnaps();
   try{old=JSON.parse(localStorage.getItem(snapKey()));}catch(e){}
-  if(old&&old.today===localDay()&&old.skus) showInit(old,true);
+  if(old&&old.today===localDay()&&old.skus){if(typeof auth!=='undefined'&&auth) old.pickers=[auth.user]; showInit(old,true);}
   google.script.run.withSuccessHandler(d=>{
     showInit(d,false);
     try{localStorage.setItem(snapKey(),JSON.stringify(d));}catch(e){try{localStorage.removeItem(snapKey());}catch(x){}}
@@ -201,7 +202,7 @@ function fillBins(bins){
 }
 function normBin(s){return String(s||'').toUpperCase().replace(/\s+/g,'');}
 function binState(b){return recount.includes(b)?'recount':countedToday.includes(b)?'done':'pending';}
-function setFilter(f){binFilter=f; renderBinOptions();}
+function setFilter(f){binFilter=f; $('binSearch').value=''; $('binStatus').textContent=''; renderBinOptions();}
 function renderBinOptions(){
   const q=normBin($('binSearch').value), cur=$('bin').value;
   const done=new Set(countedToday), re=new Set(recount), st=b=>re.has(b)?'recount':done.has(b)?'done':'pending';
@@ -291,6 +292,7 @@ function openRows(bin,rows,had){
     return Object.assign({},r,{status:o?o.status:'',reason:o?o.reason:'',issueQty:o?o.issueQty:'',remarks:o?o.remarks:''});
   });
   if(d&&!back) dropDraft(bin);
+  if(!had){token=(back&&d.token)||Date.now().toString(36)+Math.random().toString(36).slice(2,8); openedAt=(back&&d.openedAt)||Date.now();}
   tagItems(bin);
   if(!had){
     if(back){$('start').value=d.start; $('date').value=d.date;}
@@ -335,12 +337,10 @@ function render(){
 }
 
 function setStatus(i,s){
-  items[i].status=s; if(s==='Available'){items[i].reason='';items[i].issueQty='';}
+  items[i].status=s; items[i].bulk=false; if(s==='Available'){items[i].reason='';items[i].issueQty='';}
   if(scanHit===i && s==='Available'){scanHit=-1; $('search').value=''; $('scanStatus').textContent='✅ Marked. Scan the next one.';}
   render();
 }
-function markAll(){items.forEach(it=>{if(!it.status) it.status='Available';}); render();}
-
 function updateProgress(){
   const done=items.filter(i=>i.status).length, sh=items.filter(i=>i.status==='NA').length;
   $('progress').textContent = items.length ? `${done}/${items.length} marked · ${sh} not available` : '';
@@ -357,8 +357,8 @@ function submit(){
   if(bad){showMsg('For Not Available SKUs, select Short/Damage/Sold and enter qty: '+(bad.code||bad.name),'err');return;}
   const over=items.find(i=>i.status==='NA' && Number(i.issueQty)>Number(i.qty));
   if(over){showMsg(over.reason+' qty ('+over.issueQty+') cannot be more than system qty ('+over.qty+'): '+(over.code||over.name),'err');return;}
-  const p={date:$('date').value, picker:picker(), start:$('start').value, end:$('end').value, bin:$('bin').value,
-           items:items.map(i=>({name:i.name,code:i.code,barcode:i.barcode,qty:i.qty,status:i.status==='NA'?i.reason:i.status,issueQty:i.issueQty,remarks:i.remarks}))};
+  const p={date:$('date').value, picker:picker(), start:$('start').value, end:$('end').value, bin:$('bin').value, token, secs:Math.round((Date.now()-openedAt)/1000),
+           items:items.map(i=>({name:i.name,code:i.code,barcode:i.barcode,qty:i.qty,status:i.status==='NA'?i.reason:i.status,issueQty:i.issueQty,remarks:i.remarks,bulk:!!i.bulk}))};
   if(!p.date||!p.picker||!p.start||!p.end||!p.bin){showMsg('Fill in Date, Picker Name, Start/End time and Bin.','err');return;}
   if(p.end < p.start && !confirm('End time is before Start time. Submit anyway?')) return;
   const btn=$('submitBtn'); btn.disabled=true; btn.textContent='Submitting…';

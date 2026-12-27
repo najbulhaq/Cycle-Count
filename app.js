@@ -26,11 +26,22 @@ if (auth && !auth.store) auth = null;
 
 async function api(fn, args, cred = auth) {
   let j;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), fn === 'getDashboard' ? 150000 : 60000);
   try {
-    const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, store: cred.store, user: cred.user, pin: cred.pin }) });
+    const r = await fetch(API_URL, { method: 'POST', signal: stop.signal, body: JSON.stringify({ fn, args, store: cred.store, user: cred.user, pin: cred.pin }) });
     j = await r.json();
-  } catch (e) { throw new Error('Could not connect to the server. Check the internet connection and API URL.'); }
-  if (!j.ok) throw new Error(j.error);
+  } catch (e) {
+    const again = fn === 'submitCount' ? ' Your count is kept on this phone. Press Submit again, it will not be saved twice.' : ' Check the internet connection and try again.';
+    throw new Error((stop.signal.aborted ? 'No reply from the server.' : 'Could not connect to the server.') + again);
+  } finally { clearTimeout(timer); }
+  if (!j.ok) {
+    // PIN badla ya naya laga: login screen par bhejo. Adhoora count phone me safe rehta hai.
+    if (auth && cred === auth && /^(Wrong PIN|Enter your PIN|No PIN is set|Wrong name or PIN)/.test(j.error)) {
+      try { sessionStorage.setItem('cc_msg', 'Please log in again with your PIN.'); } catch (e) {}
+      logout();
+    }
+    throw new Error(j.error);
+  }
   return j.data;
 }
 /* Purana google.script.run code bina badle chale */
@@ -76,7 +87,8 @@ const DRILL = {
   'Racks Complete': ['Rack wise', 5, 1, v => v === 'Complete'],
   'Racks Partial': ['Rack wise', 5, 1, v => v === 'Partial'],
   'Racks Pending': ['Rack wise', 5, 1, v => v === 'Pending'],
-  'Total Bins': ['Bin wise', 13],
+  'Total Bins': ['Bin wise', 13, 2, v => !/not in Raw/.test(v)],
+  'Quick Counts': ['Quick', 0],
   'Bins Complete': ['Bin wise', 13, 2, v => /^Complete/.test(v) && !/not in Raw/.test(v)],
   'Bins Pending': ['Bin wise', 13, 2, v => /^(Pending|Re-count)/.test(v)],
   'Bins Partial': ['Bin wise', 13, 2, v => /^Partial/.test(v)],
@@ -150,11 +162,11 @@ function drawMonths() {
     const sum = (m, k) => [...new Set(list.filter(y => y.month === m).map(y => y.code))].reduce((t, c) => t + best(m, c)[k], 0);
     rows.push(['TOTAL', ...names.map(m => pc(sum(m, 'done'), sum(m, 'bins')))]);
   } else {
-    head = ['Month', 'CC %', 'Bins Complete', 'Total Bins', 'Short', 'Damage', 'Sold', 'Variance'];
-    rows = names.flatMap(m => list.filter(x => x.month === m).sort((a, b) => b.round - a.round)).map(x => [x.month + (list.some(y => y.month === x.month && y.round > 1) ? ' (Round ' + x.round + ')' : ''), pc(x.done, x.bins), x.done, x.bins, x.sq, x.dq, x.soq, x.varQ]);
+    head = ['Month', 'CC %', 'Accuracy', 'Bins Complete', 'Total Bins', 'Short', 'Damage', 'Sold', 'Variance'];
+    rows = names.flatMap(m => list.filter(x => x.month === m).sort((a, b) => b.round - a.round)).map(x => [x.month + (list.some(y => y.month === x.month && y.round > 1) ? ' (Round ' + x.round + ')' : ''), pc(x.done, x.bins), x.acc ? x.acc + '%' : '–', x.done, x.bins, x.sq, x.dq, x.soq, x.varQ]);
     if (dash) {
       const c = Object.fromEntries(dash.cards);
-      rows.unshift(['Current' + rn(dash), pc(dash.done, dash.bins), dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
+      rows.unshift(['Current' + rn(dash), pc(dash.done, dash.bins), c['Stock Accuracy %'] || '–', dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
     }
   }
   box.innerHTML = `<div class="card"><b>📅 Monthly CC %</b>` + (monthErr ? `<p class="msg err">${esc(monthErr)}</p>` :
@@ -239,29 +251,31 @@ async function allStores(fresh) {
   const me = ++run;
   drawMonths();
   $('dashOut').innerHTML = `<div class="card"><b>All stores</b> <button class="btn-sec" style="float:right" onclick="allStores(true)">⟳ Refresh</button><p class="muted" id="prog"></p><div class="scroll"><table id="allT"><tr>${
-    ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty', 'Raw Data updated'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
+    ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty', 'Accuracy', 'Raw Data updated'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
   const sum = Array(8).fill(0), list = stores.slice();
   let failed = 0, next = 0, done = 0;
+  const accSum = { sys: 0, short: 0 };
   const live = () => me === run && !picked && $('allT');
-  $('allT').insertAdjacentHTML('beforeend', list.map((s, i) => `<tr id="as${i}" onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td><td colspan="9" class="muted">Loading…</td></tr>`).join(''));
+  $('allT').insertAdjacentHTML('beforeend', list.map((s, i) => `<tr id="as${i}" onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td><td colspan="10" class="muted">Loading…</td></tr>`).join(''));
   const one = async i => {
-    let cells, raw = null;
+    let cells, raw = null, acc = '–';
     try {
       const d = await api('getDashboard', [{ store: list[i].code, light: true, fresh: !!fresh }]), c = Object.fromEntries(d.cards);
       cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%' + (d.round > 1 ? ' (R' + d.round + ')' : ''), c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'],
         d.changes == null ? d.tables.Changes.rows.length : d.changes];
       raw = d.raw;
+      if (d.acc && d.acc.sys) { acc = c['Stock Accuracy %']; accSum.sys += d.acc.sys; accSum.short += d.acc.short; }
       cells.forEach((v, k) => { sum[k] += Number(v) || 0; });
     } catch (e) { cells = [e.message]; failed++; }
     if (!live()) return;
-    $('as' + i).innerHTML = `<td>${esc(list[i].code)} - ${esc(list[i].name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}${raw ? `<td class="${rawOld(raw) ? 'o' : 'g'}">${esc(rawText(raw))}</td>` : ''}`;
+    $('as' + i).innerHTML = `<td>${esc(list[i].code)} - ${esc(list[i].name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}${raw ? `<td>${esc(acc)}</td><td class="${rawOld(raw) ? 'o' : 'g'}">${esc(rawText(raw))}</td>` : ''}`;
     $('prog').textContent = `Loading ${++done}/${list.length}… tap a row to open the store`;
   };
   // Ek saath 4 stores, taaki table jaldi bhare
   await Promise.all([1, 2, 3, 4].map(async () => { while (next < list.length && live()) await one(next++); }));
   if (!live()) return;
   sum[2] = (sum[0] ? sum[1] * 100 / sum[0] : 0).toFixed(1) + '%';
-  $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}<td></td></tr>`);
+  $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}<td>${accSum.sys ? (Math.floor((accSum.sys - accSum.short) * 1000 / accSum.sys) / 10).toFixed(1) + '%' : '–'}</td><td></td></tr>`);
   $('prog').textContent = `${stores.length} stores. Tap a row to open the store.` + (failed ? ` ${failed} store(s) did not load and are not in TOTAL.` : '');
 }
 
@@ -287,8 +301,8 @@ function loginMode(m) {
   $('lsBox').style.display = mgr ? 'none' : 'block';
   $('ls').value = mgr ? 'HO' : '';
   $('lp').value = $('lerr').textContent = '';
-  $('lp').required = mgr;
-  $('lp').placeholder = mgr ? 'Your PIN' : 'Only if you have a PIN';
+  $('lp').required = true;
+  $('lp').placeholder = 'Your PIN';
   const el = document.createElement(mgr ? 'input' : 'select');
   el.id = 'lu'; el.required = true;
   if (mgr) { el.autocomplete = 'username'; el.placeholder = 'Enter your name'; }
@@ -304,6 +318,7 @@ if (!auth) {
 <button type="button" id="lmM" style="flex:1;width:auto;padding:11px;font-size:15px" onclick="loginMode('manager')">Manager</button></div>
 <div id="lsBox"><label for="ls">Store code</label><input id="ls" required autocapitalize="characters"></div>`);
   loginMode('picker');
+  try { $('lerr').textContent = sessionStorage.getItem('cc_msg') || ''; sessionStorage.removeItem('cc_msg'); } catch (e) {}
   $('ls').onchange = () => {
     const code = $('ls').value.trim();
     if (!code) return;
