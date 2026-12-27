@@ -60,6 +60,7 @@ async function login(ev) {
 document.head.insertAdjacentHTML('beforeend', `<style>
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:12px}
 .cards div{background:#fff;border-radius:10px;padding:10px;font-size:12px;color:#4b5563}
+.cards .tap{cursor:pointer;border:2px solid #2563eb}
 .cards b{display:block;font-size:22px;color:#111827}
 .chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}.chips button{white-space:nowrap;background:#e5e7eb}
 .chips button.on{background:#1f2937;color:#fff}
@@ -68,7 +69,24 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 td.g{background:#dcfce7}td.y{background:#fef9c3}td.o{background:#fde68a}td.r{background:#fee2e2}</style>`);
 $('dTo').closest('.row').insertAdjacentHTML('afterend', '<label>Picker</label><select id="dPick"><option value="">All</option></select>');
 
-let dash = null, view = 'Picker + Date', find = '';
+let dash = null, view = 'Picker + Date', find = '', only = null;
+/* Card tap: [table, column index, test] */
+const DRILL = {
+  'Racks Complete': ['Rack wise', 1, v => v === 'Complete'],
+  'Racks Partial': ['Rack wise', 1, v => v === 'Partial'],
+  'Racks Pending': ['Rack wise', 1, v => v === 'Pending'],
+  'Bins Partial': ['Bin wise', 2, v => /^Partial/.test(v)],
+  'Short Qty': ['Issues', 5, v => v === 'Short'],
+  'Damage Qty': ['Issues', 5, v => v === 'Damage'],
+  'Variance Qty': ['Bin wise', 11, v => Number(v) !== 0]
+};
+function openCard(name) {
+  const [table, col, test] = DRILL[name];
+  view = table; find = ''; only = { name, col, test };
+  $('dFind').value = ''; drawTable();
+  $('dTable').closest('.card').scrollIntoView({ behavior: 'smooth' });
+}
+function clearOnly() { only = null; drawTable(); }
 const baseTab = showTab;
 showTab = t => {
   baseTab(t === 'dash' ? 'info' : t);
@@ -88,7 +106,7 @@ function loadDash() {
     $('dashOut').innerHTML = `<div class="card"><b>${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
       <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
       <span class="muted">Cards, rack aur bin = current status. Filter Picker+Date, Daily Log aur Issues par lagta hai.</span></div>
-      <div class="cards">${d.cards.map(c => `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>
+      <div class="cards">${d.cards.map(c => DRILL[c[0]] ? `<div class="tap" role="button" tabindex="0" onclick="openCard('${c[0]}')">${c[0]} ›<b>${esc(c[1])}</b></div>` : `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>
       <div class="card"><div class="chips">${Object.keys(d.tables).map(k => `<button onclick="setView('${k}')">${k}</button>`).join('')}</div>
       <div class="searchrow"><input type="search" id="dFind" placeholder="Table me search (rack, bin, naam, status)" oninput="find=this.value;drawTable()">
       <button class="btn-sec" onclick="csv()">CSV</button></div><div id="dTable"></div></div>`;
@@ -96,10 +114,10 @@ function loadDash() {
     drawTable();
   }, e => { $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p>`; });
 }
-function setView(k) { view = k; find = ''; $('dFind').value = ''; drawTable(); }
+function setView(k) { view = k; find = ''; only = null; $('dFind').value = ''; drawTable(); }
 function rowsNow() {
   const q = find.trim().toLowerCase();
-  return dash.tables[view].rows.filter(r => !q || r.join(' ').toLowerCase().includes(q));
+  return dash.tables[view].rows.filter(r => (!only || only.test(String(r[only.col]))) && (!q || r.join(' ').toLowerCase().includes(q)));
 }
 function tone(c) {
   return /^Complete($| \()/.test(c) ? 'g' : /^Partial($| \()/.test(c) ? 'y' : /^Pending($| \()/.test(c) ? 'o' : /^Re-count/.test(c) ? 'r' : '';
@@ -107,14 +125,14 @@ function tone(c) {
 function drawTable() {
   document.querySelectorAll('.chips button').forEach(b => b.className = b.textContent === view ? 'on' : '');
   const rows = rowsNow(), link = view === 'Picker + Date';
-  $('dTable').innerHTML = `<p class="muted">${rows.length} rows${rows.length > 300 ? ' (pehli 300 dikh rahi hain, CSV me sab)' : ''}${link ? '. Row par tap karo to us din ka Daily Log khulega.' : ''}</p>
+  $('dTable').innerHTML = (only ? `<p><b>${only.name}</b> ki detail <button class="btn-sec" onclick="clearOnly()">Sab dikhao ✕</button></p>` : '') + `<p class="muted">${rows.length} rows${rows.length > 300 ? ' (pehli 300 dikh rahi hain, CSV me sab)' : ''}${link ? '. Row par tap karo to us din ka Daily Log khulega.' : ''}</p>
     <div class="scroll"><table><tr>${dash.tables[view].head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>` +
     rows.slice(0, 300).map((r, i) => `<tr${link ? ` onclick="openDay(${i})"` : ''}>` +
       r.map(c => `<td class="${tone(String(c))}" title="${esc(c)}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table></div>';
 }
 function openDay(i) {
   const r = rowsNow()[i];
-  view = 'Daily Log'; find = r[0] + ' ' + r[1]; $('dFind').value = find; drawTable();
+  view = 'Daily Log'; only = null; find = r[0] + ' ' + r[1]; $('dFind').value = find; drawTable();
 }
 function csv() {
   const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
