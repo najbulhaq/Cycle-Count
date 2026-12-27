@@ -66,7 +66,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .scroll{max-height:65vh}.scroll th{background:#1f2937;color:#fff}
 .scroll td{max-width:320px;overflow:hidden;text-overflow:ellipsis}
 td.g{background:#dcfce7}td.y{background:#fef9c3}td.o{background:#fde68a}td.r{background:#fee2e2}</style>`);
-$('tabDash').innerHTML = '<div id="dashOut"></div>';
+$('tabDash').innerHTML = '<div id="dashOut"></div><div id="monthOut"></div>';
 
 /* Card: [table, date column, filter column, test, dikhane wale columns] */
 const DRILL = {
@@ -91,9 +91,11 @@ showTab = t => {
   $('tabCC').style.display = $('tabInfo').style.display = 'none';
   $('tabDash').style.display = 'block';
   document.querySelector('main').style.maxWidth = '1400px';
+  loadMonths();
   loadDash();
 };
 function loadDash() {
+  $('monthOut').innerHTML = '';
   const me = ++run; // sirf sabse naye store ka jawab dikhao
   $('dashOut').innerHTML = '<p class="muted">Loading…</p>';
   api('getDashboard', [{ store: picked }]).then(d => { if (me !== run) return; dash = d; home(); },
@@ -110,9 +112,47 @@ function home() {
     <div class="cards">${cards.map(c => DRILL[c[0]]
       ? `<div class="tap" role="button" tabindex="0" onclick="openCard('${c[0]}')">${c[0]} ›<b>${esc(c[1])}</b></div>`
       : `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>`;
+  drawMonths();
+}
+/* ---------- Mahine wise CC % ---------- */
+let months = null, monthErr = '';
+function loadMonths() {
+  api('getMonths', []).then(m => { months = m; monthErr = ''; }, e => { monthErr = e.message; }).then(() => {
+    if (!open_ && (dash || !picked)) drawMonths();
+  });
+}
+function drawMonths() {
+  const all = auth.role === 'manager' && !picked, box = $('monthOut');
+  if (!months && !monthErr) return;
+  const when = m => MONTHS.indexOf(m.slice(0, 3)) + Number(m.slice(4)) * 12;
+  const pc = (d, b) => b ? (d * 100 / b).toFixed(1) + '%' : '–';
+  const list = (months || []).filter(x => !picked || x.code === picked);
+  const names = [...new Set(list.map(x => x.month))].sort((a, b) => when(b) - when(a));
+  let head, rows;
+  if (all) {
+    head = ['Store', ...names];
+    rows = stores.map(s => [s.code + ' - ' + s.name, ...names.map(m => {
+      const x = list.find(y => y.month === m && y.code === s.code);
+      return x ? pc(x.done, x.bins) : '–';
+    })]);
+    const sum = (m, k) => list.filter(y => y.month === m).reduce((t, y) => t + y[k], 0);
+    rows.push(['TOTAL', ...names.map(m => pc(sum(m, 'done'), sum(m, 'bins')))]);
+  } else {
+    head = ['Mahina', 'CC %', 'Bins Complete', 'Total Bins', 'Short', 'Damage', 'Sold', 'Variance'];
+    rows = names.map(m => list.find(x => x.month === m)).map(x => [x.month, pc(x.done, x.bins), x.done, x.bins, x.sq, x.dq, x.soq, x.varQ]);
+    if (dash) {
+      const c = Object.fromEntries(dash.cards);
+      rows.unshift(['Abhi chalu', pc(dash.done, dash.bins), dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
+    }
+  }
+  box.innerHTML = `<div class="card"><b>📅 Mahine wise CC %</b>` + (monthErr ? `<p class="msg err">${esc(monthErr)}</p>` :
+    (names.length ? '' : '<p class="muted">Abhi koi mahina band nahi hua. Mahina band hone par uska % yahan save dikhega.</p>') +
+    (names.length || !all ? `<div class="scroll" style="margin-top:8px"><table><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${
+      rows.map(r => `<tr${r[0] === 'TOTAL' ? ' style="font-weight:700;background:#e5e7eb"' : ''}>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div>` : '')) + '</div>';
 }
 function openCard(name) {
   open_ = name;
+  $('monthOut').innerHTML = '';
   $('dashOut').innerHTML = `<div class="card"><div class="bar"><button class="btn-sec" onclick="home()">← Back</button><b>${name}</b>
     <button class="btn-sec" onclick="csv()">CSV</button></div>
     <div class="row"><div><label>Date select karo</label><input type="date" id="dDay" onchange="drawTable()"></div>
@@ -161,6 +201,7 @@ function managerStart() {
   document.querySelector('main').style.maxWidth = '1400px';
   api('getStores', []).then(list => {
     stores = list;
+    if (list.length) loadMonths();
     if (!list.length) {
       $('dStore').parentNode.remove();
       $('dashOut').innerHTML = '<p class="msg err">Aapke naam par koi store nahi mila. Manager tab ka Code aur Store tab ki Sheet ID check karwao.</p>';
@@ -177,6 +218,7 @@ function managerStart() {
 }
 function pickStore(code) {
   picked = code;
+  open_ = dash = null;
   $('dStore').value = code;
   if (code) loadDash(); else allStores();
 }
@@ -184,6 +226,7 @@ function pickStore(code) {
 let run = 0;
 async function allStores() {
   const me = ++run;
+  drawMonths();
   $('dashOut').innerHTML = `<div class="card"><b>All stores</b><p class="muted" id="prog"></p><div class="scroll"><table id="allT"><tr>${
     ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
   const sum = Array(8).fill(0);
