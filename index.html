@@ -42,6 +42,12 @@
   .scanbtn{background:#111827;color:#fff;font-size:20px;padding:8px 14px}
   .sku.hit{outline:3px solid #f59e0b}
   #scanStatus,#binStatus,#infoStatus{font-size:14px;margin-top:6px;min-height:18px}
+  #binFilter{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+  #binFilter button{background:#f3f4f6;border:2px solid #e5e7eb;color:#374151;padding:7px 2px;font-size:13px}
+  #binFilter button b{display:block;font-size:16px}
+  #binFilter button.on{background:#2563eb;border-color:#2563eb;color:#fff}
+  .tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;font-weight:700;margin-bottom:4px}
+  .tag.new{background:#2563eb;color:#fff}.tag.up{background:#f59e0b;color:#111827}.tag.same{background:#e5e7eb;color:#4b5563}
   .tabs{display:flex;gap:6px;margin-top:10px}
   .tabs button{flex:1;background:#374151;color:#d1d5db;padding:9px}
   .tabs button.on{background:#fff;color:#111827}
@@ -94,6 +100,7 @@
       <button type="button" class="scanbtn" onclick="openBinScan()" title="Bin scan">📷</button>
     </div>
     <div id="binStatus" class="muted"></div>
+    <div id="binFilter"></div>
     <select id="bin" onchange="loadBin()" style="margin-top:6px"><option value="">— Select bin —</option></select>
   </div>
 
@@ -120,6 +127,7 @@
 let items = [];
 let scanHit = -1;
 let countedToday = [], recount = [];
+let binRows = {}, binTags = {}, binFilter = 'all', firstLoad = true;
 let autoDate = '', startTouched = false, autoEnd = false, loadNo = 0;
 let allBins = [];
 let scanMode = 'sku';
@@ -151,24 +159,40 @@ function showMsg(t,type){const m=$('msg');m.textContent=t;m.className='msg '+typ
 function clearMsg(){$('msg').className='msg';}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
+/* Bins aur SKU list phone me bhi rakhte hain: app khulte hi dikhe, taaza data peeche se aata hai */
+function snapKey(){return 'cc_snap_'+((typeof auth!=='undefined'&&auth)?auth.store+'_'+auth.user:'');}
+function localDay(){const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
 function init(){
+  let old=null;
+  try{old=JSON.parse(localStorage.getItem(snapKey()));}catch(e){}
+  if(old&&old.today===localDay()&&old.skus) showInit(old,true);
   google.script.run.withSuccessHandler(d=>{
-    newDay(d.today);
+    showInit(d,false);
+    try{localStorage.setItem(snapKey(),JSON.stringify(d));}catch(e){try{localStorage.removeItem(snapKey());}catch(x){}}
+  }).withFailureHandler(e=>{$('sub').textContent='Not updated'; showMsg(e.message,'err');}).getInitData();
+}
+function showInit(d,saved){
+  newDay(d.today);
+  countedToday = d.countedToday || []; recount = d.recount || [];
+  binRows = d.skus || {}; binTags = d.tags || {};
+  if(firstLoad){
     setNow('start');
-    countedToday = d.countedToday || []; recount = d.recount || [];
     if(d.pickers.length){
       const s=$('pickerSel'); s.style.display='block';
       s.innerHTML='<option value="">— Select name —</option>'+d.pickers.map(p=>`<option>${esc(p)}</option>`).join('');
-      const saved=localStorage.getItem('cc_picker'); if(saved && d.pickers.includes(saved)) s.value=saved;
+      const name=localStorage.getItem('cc_picker'); if(name && d.pickers.includes(name)) s.value=name;
     } else {
       $('pickerTxt').style.display='block'; $('pickerTxt').value=localStorage.getItem('cc_picker')||'';
     }
-    fillBins(d.bins);
-    $('sub').textContent = d.bins.length + ' bins available';
+  }
+  fillBins(d.bins);
+  $('sub').textContent = d.bins.length + ' bins available' + (saved ? ' · updating…' : '');
+  if(firstLoad){
+    firstLoad=false;
     const dr=drafts(); Object.keys(dr).forEach(b=>{if(dr[b].day!==d.today||!d.bins.includes(b)) delete dr[b];}); putDrafts(dr);
     const last=Object.keys(dr).sort((a,b)=>dr[b].at-dr[a].at)[0];
     if(last) pickBin(last);
-  }).withFailureHandler(e=>showMsg(e.message,'err')).getInitData();
+  }
 }
 
 function fillBins(bins){
@@ -176,12 +200,19 @@ function fillBins(bins){
   renderBinOptions();
 }
 function normBin(s){return String(s||'').toUpperCase().replace(/\s+/g,'');}
+function binState(b){return recount.includes(b)?'recount':countedToday.includes(b)?'done':'pending';}
+function setFilter(f){binFilter=f; renderBinOptions();}
 function renderBinOptions(){
   const q=normBin($('binSearch').value), cur=$('bin').value;
-  const list=q ? allBins.filter(b=>normBin(b).includes(q)) : allBins;
-  const head = q ? `— ${list.length} bins match —` : '— Select bin —';
+  const done=new Set(countedToday), re=new Set(recount), st=b=>re.has(b)?'recount':done.has(b)?'done':'pending';
+  const n={all:allBins.length,pending:0,recount:0,done:0}; allBins.forEach(b=>n[st(b)]++);
+  $('binFilter').innerHTML=[['all','All'],['pending','Pending'],['recount','Recount'],['done','Counted']].map(f=>
+    `<button type="button" class="${binFilter===f[0]?'on':''}" onclick="setFilter('${f[0]}')">${f[1]}<b>${n[f[0]]}</b></button>`).join('');
+  // Khula hua ya poora type/scan kiya bin filter ke bahar ho tab bhi dikhao
+  const list=allBins.filter(b=>b===cur||normBin(b)===q||((binFilter==='all'||st(b)===binFilter)&&(!q||normBin(b).includes(q))));
+  const head = q ? `— ${list.length} bins match —` : `— Select bin (${list.length}) —`;
   $('bin').innerHTML='<option value="">'+head+'</option>'+
-    list.map(b=>`<option value="${esc(b)}">${esc(b)}${recount.includes(b)?'  ⚠ (recount needed)':countedToday.includes(b)?'  ✓ (already counted)':''}</option>`).join('');
+    list.map(b=>`<option value="${esc(b)}">${esc(b)}${st(b)==='recount'?'  ⚠ (recount needed)':st(b)==='done'?'  ✓ (already counted)':''}</option>`).join('');
   if(cur && list.includes(cur)) $('bin').value=cur;
 }
 function findBin(text){
@@ -227,27 +258,52 @@ function loadBin(){
   $('skuList').innerHTML='<p class="muted">Loading…</p>'; $('skuCard').style.display='block';
   $('binTitle').textContent='Bin: '+bin;
   const no=++loadNo;
-  $('binNote').textContent='';
-  google.script.run.withSuccessHandler(rows=>{
-    if(no!==loadNo) return;               // tab tak doosra bin khul chuka
-    const d=drafts()[bin], back=d&&sameList(d.items,rows);
-    items=back ? d.items : rows.map(r=>Object.assign(r,{status:'',reason:'',issueQty:'',remarks:''}));
-    if(d&&!back) dropDraft(bin);
-    if(back){$('start').value=d.start; $('date').value=d.date;}
-    else if(!startTouched) setNow('start');
-    $('end').value=''; autoEnd=false;
-    $('search').value=''; scanHit=-1; $('scanStatus').textContent=back?'↩️ Your unfinished count was restored.':''; render();
-    $('skuCard').scrollIntoView({behavior:'smooth',block:'start'});
-  }).withFailureHandler(e=>{if(no===loadNo) showMsg(e.message,'err');}).getSkusForBin(bin);
+  showNote(bin);
+  if(binRows[bin]) openRows(bin,binRows[bin].map(r=>({bin,name:r[0],code:r[1],barcode:r[2],qty:r[3]})));
+  else google.script.run.withSuccessHandler(rows=>{ if(no===loadNo) openRows(bin,rows); })
+    .withFailureHandler(e=>{if(no===loadNo) showMsg(e.message,'err');}).getSkusForBin(bin);
+  // Peeche se taaza stock aur status
   google.script.run.withSuccessHandler(b=>{
     newDay(b.today);
     countedToday=countedToday.filter(x=>x!==bin); recount=recount.filter(x=>x!==bin);
     if(b.state==='done') countedToday.push(bin); else if(b.state==='recount') recount.push(bin);
+    binTags[bin]=b.tags||{};
+    if(b.rows) binRows[bin]=b.rows.map(r=>[r.name,r.code,r.barcode,r.qty]);
     if(no!==loadNo) return;
-    renderBinOptions();
-    $('binNote').textContent = b.state==='done' ? '⚠️ Already counted by '+b.by+' on '+b.date+'. Count again only if needed.'
-      : b.state==='recount' ? '⚠️ New stock came after the last count. Please recount this bin.' : '';
+    renderBinOptions(); showNote(bin,b);
+    if(!items.length) return;
+    if(b.rows&&!sameList(items,b.rows)){          // app khulne ke baad naya Raw Data aaya
+      const had=items; openRows(bin,b.rows,had);
+      $('scanStatus').textContent='🔄 Stock for this bin was updated. Please check the SKUs again.';
+    } else { tagItems(bin); render(); }
   }).withFailureHandler(()=>{}).getBinStatus(bin);
+}
+function skuKey(i){return (String(i.code||'')+'|'+String(i.barcode||'')).trim().toLowerCase();}
+function tagItems(bin){
+  const t=binTags[bin]||{}, on=recount.includes(bin)&&Object.keys(t).length;
+  items.forEach(i=>{i.tag=on?(t[skuKey(i)]||{t:'same'}):null;});
+  if(on&&!items.some(i=>i.status)){const o={new:0,up:1,same:2}; items.sort((a,b)=>o[a.tag.t]-o[b.tag.t]);}   // mark karna shuru ho to order mat hilao
+}
+function openRows(bin,rows,had){
+  const d=had?null:drafts()[bin], back=d&&sameList(d.items,rows);
+  items=back ? d.items : rows.map(r=>{
+    const o=had&&had.find(x=>skuKey(x)===skuKey(r)&&Number(x.qty)===Number(r.qty));
+    return Object.assign({},r,{status:o?o.status:'',reason:o?o.reason:'',issueQty:o?o.issueQty:'',remarks:o?o.remarks:''});
+  });
+  if(d&&!back) dropDraft(bin);
+  tagItems(bin);
+  if(!had){
+    if(back){$('start').value=d.start; $('date').value=d.date;}
+    else if(!startTouched) setNow('start');
+    $('end').value=''; autoEnd=false; $('search').value='';
+  }
+  scanHit=-1; $('scanStatus').textContent=back?'↩️ Your unfinished count was restored.':''; render();
+  if(!had) $('skuCard').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function showNote(bin,b){
+  const st=binState(bin), t=Object.values(binTags[bin]||{}), nw=t.filter(x=>x.t==='new').length, up=t.length-nw;
+  $('binNote').textContent = st==='done' ? '⚠️ Already counted'+(b&&b.by?' by '+b.by+' on '+b.date:'')+'. Count again only if needed.'
+    : st==='recount' ? '⚠️ Recount needed: '+[nw?nw+' new SKU':'',up?up+' qty increased':''].filter(Boolean).join(', ')+'. Please mark all SKUs again.' : '';
 }
 
 function render(){
@@ -256,6 +312,7 @@ function render(){
     if(q && ![it.name,it.code,it.barcode].join(' ').toLowerCase().includes(q)) return '';
     const cls=(it.status==='Available'?'ok':it.status==='NA'?'short':'')+(i===scanHit?' hit':'');
     return `<div class="sku ${cls}" id="sku${i}">
+      ${it.tag?`<span class="tag ${it.tag.t}">${it.tag.t==='new'?'🆕 NEW':it.tag.t==='up'?'🔼 Qty '+esc(it.tag.was)+' → '+esc(it.qty):'✓ Counted before'}</span>`:''}
       <div class="nm">${esc(it.name)}</div>
       <div class="meta">Code: ${esc(it.code)} &nbsp;|&nbsp; Barcode: ${esc(it.barcode)}</div>
       <div class="qty">System Qty: <b>${esc(it.qty)}</b></div>
@@ -310,6 +367,7 @@ function submit(){
     showMsg(`✅ Submitted! Bin ${p.bin} · ${r.count} SKUs · ${r.short} not available (ID: ${r.id})`,'ok');
     if(!countedToday.includes(p.bin)) countedToday.push(p.bin);
     recount=recount.filter(b=>b!==p.bin);
+    delete binTags[p.bin];
     dropDraft(p.bin); startTouched=false; autoEnd=false; loadNo++;
     $('binSearch').value=''; $('binStatus').textContent=''; $('bin').value=''; renderBinOptions();
     items=[]; $('skuCard').style.display='none'; $('end').value=''; setNow('start');

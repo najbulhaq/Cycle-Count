@@ -96,11 +96,11 @@ showTab = t => {
   loadMonths();
   loadDash();
 };
-function loadDash() {
+function loadDash(fresh) {
   $('monthOut').innerHTML = '';
   const me = ++run; // sirf sabse naye store ka jawab dikhao
   $('dashOut').innerHTML = '<p class="muted">Loading…</p>';
-  api('getDashboard', [{ store: picked }]).then(d => { if (me !== run) return; dash = d; home(); },
+  api('getDashboard', [{ store: picked, fresh: !!fresh }]).then(d => { if (me !== run) return; dash = d; home(); },
     e => { if (me !== run) return; $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Try again</button>`; });
 }
 /* Raw Data kab badla: aaj nahi badla to orange */
@@ -117,7 +117,7 @@ function home() {
   $('dashOut').innerHTML = `<div class="card"><b>${d.round > 1 ? 'Round ' + d.round + ': ' : ''}${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
     <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
     ${d.raw ? `<p style="margin:8px 0;font-size:14px;color:${rawOld(d.raw) ? '#b45309' : '#15803d'}">${rawOld(d.raw) ? '⚠️' : '✅'} Raw Data last updated: <b>${esc(rawText(d.raw))}</b></p>` : ''}
-    <button class="btn-sec" onclick="loadDash()">⟳ Refresh</button></div>
+    <button class="btn-sec" onclick="loadDash(true)">⟳ Refresh</button>${d.asOf ? ` <span class="muted">Data as of ${esc(d.asOf)}</span>` : ''}</div>
     <div class="cards">${cards.map(c => DRILL[c[0]]
       ? `<div class="tap" role="button" tabindex="0" onclick="openCard('${c[0]}')">${c[0]} ›<b>${esc(c[1])}</b></div>`
       : `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>`;
@@ -234,29 +234,32 @@ function pickStore(code) {
   $('dStore').value = code;
   if (code) loadDash(); else allStores();
 }
-/* Ek-ek store load hota hai taaki server timeout na ho */
 let run = 0;
-async function allStores() {
+async function allStores(fresh) {
   const me = ++run;
   drawMonths();
-  $('dashOut').innerHTML = `<div class="card"><b>All stores</b><p class="muted" id="prog"></p><div class="scroll"><table id="allT"><tr>${
+  $('dashOut').innerHTML = `<div class="card"><b>All stores</b> <button class="btn-sec" style="float:right" onclick="allStores(true)">⟳ Refresh</button><p class="muted" id="prog"></p><div class="scroll"><table id="allT"><tr>${
     ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty', 'Raw Data updated'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
-  const sum = Array(8).fill(0);
-  let failed = 0;
-  for (let i = 0; i < stores.length; i++) {
-    const s = stores[i];
-    if (me !== run || picked || !$('prog')) return;
-    $('prog').textContent = `Loading ${i + 1}/${stores.length}… tap a row to open the store`;
+  const sum = Array(8).fill(0), list = stores.slice();
+  let failed = 0, next = 0, done = 0;
+  const live = () => me === run && !picked && $('allT');
+  $('allT').insertAdjacentHTML('beforeend', list.map((s, i) => `<tr id="as${i}" onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td><td colspan="9" class="muted">Loading…</td></tr>`).join(''));
+  const one = async i => {
     let cells, raw = null;
     try {
-      const d = await api('getDashboard', [{ store: s.code }]), c = Object.fromEntries(d.cards);
-      cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%' + (d.round > 1 ? ' (R' + d.round + ')' : ''), c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'], d.tables.Changes.rows.length];
+      const d = await api('getDashboard', [{ store: list[i].code, light: true, fresh: !!fresh }]), c = Object.fromEntries(d.cards);
+      cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%' + (d.round > 1 ? ' (R' + d.round + ')' : ''), c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'],
+        d.changes == null ? d.tables.Changes.rows.length : d.changes];
       raw = d.raw;
       cells.forEach((v, k) => { sum[k] += Number(v) || 0; });
     } catch (e) { cells = [e.message]; failed++; }
-    if (me !== run || picked || !$('allT')) return;
-    $('allT').insertAdjacentHTML('beforeend', `<tr onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}${raw ? `<td class="${rawOld(raw) ? 'o' : 'g'}">${esc(rawText(raw))}</td>` : ''}</tr>`);
-  }
+    if (!live()) return;
+    $('as' + i).innerHTML = `<td>${esc(list[i].code)} - ${esc(list[i].name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}${raw ? `<td class="${rawOld(raw) ? 'o' : 'g'}">${esc(rawText(raw))}</td>` : ''}`;
+    $('prog').textContent = `Loading ${++done}/${list.length}… tap a row to open the store`;
+  };
+  // Ek saath 4 stores, taaki table jaldi bhare
+  await Promise.all([1, 2, 3, 4].map(async () => { while (next < list.length && live()) await one(next++); }));
+  if (!live()) return;
   sum[2] = (sum[0] ? sum[1] * 100 / sum[0] : 0).toFixed(1) + '%';
   $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}<td></td></tr>`);
   $('prog').textContent = `${stores.length} stores. Tap a row to open the store.` + (failed ? ` ${failed} store(s) did not load and are not in TOTAL.` : '');
