@@ -82,7 +82,7 @@
 
   <div class="card">
     <label>Date</label>
-    <input type="date" id="date">
+    <input type="date" id="date" disabled style="background:#f3f4f6;color:#374151;opacity:1">
     <label>Picker Name</label>
     <select id="pickerSel" style="display:none"></select>
     <input type="text" id="pickerTxt" placeholder="Enter your name" style="display:none">
@@ -128,6 +128,7 @@ let scanHit = -1;
 let countedToday = [], recount = [];
 let binRows = {}, binTags = {}, binFilter = 'all', firstLoad = true;
 let token = '', openedAt = 0;
+const sentAt = {};   // is phone se kaunsa bin kab submit hua: usse pehle maanga gaya purana jawab ignore
 let autoDate = '', startTouched = false, autoEnd = false, loadNo = 0;
 let allBins = [];
 let scanMode = 'sku';
@@ -143,17 +144,19 @@ function putDrafts(d){try{localStorage.setItem(draftKey(),JSON.stringify(d));}ca
 function saveDraft(){
   const bin=$('bin').value; if(!bin||!items.length) return;
   const d=drafts();
-  if(items.some(i=>i.status)) d[bin]={day:autoDate,at:Date.now(),start:$('start').value,date:$('date').value,token,openedAt,items};
+  if(items.some(i=>i.status)) d[bin]={day:autoDate,at:Date.now(),start:$('start').value,token,openedAt,items};
   else delete d[bin];
   putDrafts(d);
 }
 function dropDraft(bin){const d=drafts(); delete d[bin]; putDrafts(d);}
 function sameList(a,b){const k=x=>x.map(i=>[i.code,i.barcode,i.name,i.qty].join('|')).sort().join('\n'); return k(a)===k(b);}
-/* App raat bhar khuli rahe to date khud aaj ki ho jaye (picker ne khud badli ho to nahi) */
+/* Date app khud bharti hai, picker badal nahi sakta. Bin khula ho to uske shuru hone ka din dikhta hai (server bhi yahi lagata hai) */
+const NIGHT_MS=3*3600*1000;
+function dayOf(t){const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+function showDate(){$('date').value=items.length&&Date.now()-openedAt<=NIGHT_MS?dayOf(openedAt):autoDate;}
 function newDay(today){
   if(!today||today===autoDate) return;
-  if(!autoDate||$('date').value===autoDate) $('date').value=today;
-  autoDate=today;
+  autoDate=today; showDate();
 }
 function showMsg(t,type){const m=$('msg');m.textContent=t;m.className='msg '+type;window.scrollTo(0,0);}
 function clearMsg(){$('msg').className='msg';}
@@ -167,7 +170,12 @@ function init(){
   let old=null; cleanSnaps();
   try{old=JSON.parse(localStorage.getItem(snapKey()));}catch(e){}
   if(old&&old.today===localDay()&&old.skus){if(typeof auth!=='undefined'&&auth) old.pickers=[auth.user]; showInit(old,true);}
+  const asked=Date.now();
   google.script.run.withSuccessHandler(d=>{
+    Object.keys(sentAt).filter(b=>sentAt[b]>=asked).forEach(b=>{
+      d.recount=(d.recount||[]).filter(x=>x!==b); if(d.tags) delete d.tags[b];
+      if(!d.countedToday.includes(b)) d.countedToday.push(b);
+    });
     showInit(d,false);
     try{localStorage.setItem(snapKey(),JSON.stringify(d));}catch(e){try{localStorage.removeItem(snapKey());}catch(x){}}
   }).withFailureHandler(e=>{$('sub').textContent='Not updated'; showMsg(e.message,'err');}).getInitData();
@@ -190,7 +198,7 @@ function showInit(d,saved){
   $('sub').textContent = d.bins.length + ' bins available' + (saved ? ' · updating…' : '');
   if(firstLoad){
     firstLoad=false;
-    const dr=drafts(); Object.keys(dr).forEach(b=>{if(dr[b].day!==d.today||!d.bins.includes(b)) delete dr[b];}); putDrafts(dr);
+    const dr=drafts(); Object.keys(dr).forEach(b=>{if((dr[b].day!==d.today&&!(Date.now()-dr[b].openedAt<=NIGHT_MS))||!d.bins.includes(b)) delete dr[b];}); putDrafts(dr);
     const last=Object.keys(dr).sort((a,b)=>dr[b].at-dr[a].at)[0];
     if(last) pickBin(last);
   }
@@ -264,8 +272,10 @@ function loadBin(){
   else google.script.run.withSuccessHandler(rows=>{ if(no===loadNo) openRows(bin,rows); })
     .withFailureHandler(e=>{if(no===loadNo) showMsg(e.message,'err');}).getSkusForBin(bin);
   // Peeche se taaza stock aur status
+  const asked=Date.now();
   google.script.run.withSuccessHandler(b=>{
     newDay(b.today);
+    if(sentAt[bin]>=asked) return;        // jawab aane se pehle hi bin submit ho gaya
     countedToday=countedToday.filter(x=>x!==bin); recount=recount.filter(x=>x!==bin);
     if(b.state==='done') countedToday.push(bin); else if(b.state==='recount') recount.push(bin);
     binTags[bin]=b.tags||{};
@@ -295,11 +305,12 @@ function openRows(bin,rows,had){
   if(!had){token=(back&&d.token)||Date.now().toString(36)+Math.random().toString(36).slice(2,8); openedAt=(back&&d.openedAt)||Date.now();}
   tagItems(bin);
   if(!had){
-    if(back){$('start').value=d.start; $('date').value=d.date;}
+    if(back) $('start').value=d.start;
     else if(!startTouched) setNow('start');
     $('end').value=''; autoEnd=false; $('search').value='';
   }
   scanHit=-1; $('scanStatus').textContent=back?'↩️ Your unfinished count was restored.':''; render();
+  showDate();
   if(!had) $('skuCard').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function showNote(bin,b){
@@ -359,18 +370,20 @@ function submit(){
   if(over){showMsg(over.reason+' qty ('+over.issueQty+') cannot be more than system qty ('+over.qty+'): '+(over.code||over.name),'err');return;}
   const p={date:$('date').value, picker:picker(), start:$('start').value, end:$('end').value, bin:$('bin').value, token, secs:Math.round((Date.now()-openedAt)/1000),
            items:items.map(i=>({name:i.name,code:i.code,barcode:i.barcode,qty:i.qty,status:i.status==='NA'?i.reason:i.status,issueQty:i.issueQty,remarks:i.remarks,bulk:!!i.bulk}))};
-  if(!p.date||!p.picker||!p.start||!p.end||!p.bin){showMsg('Fill in Date, Picker Name, Start/End time and Bin.','err');return;}
-  if(p.end < p.start && !confirm('End time is before Start time. Submit anyway?')) return;
+  if(!p.picker||!p.start||!p.end||!p.bin){showMsg('Fill in Picker Name, Start/End time and Bin.','err');return;}
+  const midnight=dayOf(openedAt)!==dayOf(Date.now())&&Date.now()-openedAt<=NIGHT_MS;
+  if(p.end < p.start && !midnight && !confirm('End time is before Start time. Submit anyway?')) return;
   const btn=$('submitBtn'); btn.disabled=true; btn.textContent='Submitting…';
   localStorage.setItem('cc_picker',p.picker);
   google.script.run.withSuccessHandler(r=>{
     showMsg(`✅ Submitted! Bin ${p.bin} · ${r.count} SKUs · ${r.short} not available (ID: ${r.id})`,'ok');
+    sentAt[p.bin]=Date.now();
     if(!countedToday.includes(p.bin)) countedToday.push(p.bin);
     recount=recount.filter(b=>b!==p.bin);
     delete binTags[p.bin];
     dropDraft(p.bin); startTouched=false; autoEnd=false; loadNo++;
     $('binSearch').value=''; $('binStatus').textContent=''; $('bin').value=''; renderBinOptions();
-    items=[]; $('skuCard').style.display='none'; $('end').value=''; setNow('start');
+    items=[]; $('skuCard').style.display='none'; $('end').value=''; setNow('start'); showDate();
     btn.textContent='Submit Count'; updateProgress();
   }).withFailureHandler(e=>{
     showMsg('Error: '+e.message,'err'); btn.disabled=false; btn.textContent='Submit Count';
