@@ -58,88 +58,95 @@ async function login(ev) {
 
 /* ---------- Dashboard ---------- */
 document.head.insertAdjacentHTML('beforeend', `<style>
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:12px}
-.cards div{background:#fff;border-radius:10px;padding:10px;font-size:12px;color:#4b5563}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:12px}
+.cards div{background:#fff;border-radius:14px;padding:18px 14px;min-height:112px;font-size:15px;color:#4b5563}
+.cards b{display:block;font-size:34px;margin-top:8px;color:#111827}
 .cards .tap{cursor:pointer;border:2px solid #2563eb}
-.cards b{display:block;font-size:22px;color:#111827}
-.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}.chips button{white-space:nowrap;background:#e5e7eb}
-.chips button.on{background:#1f2937;color:#fff}
 .scroll{max-height:65vh}.scroll th{background:#1f2937;color:#fff}
-.scroll td{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.scroll td{max-width:320px;overflow:hidden;text-overflow:ellipsis}
 td.g{background:#dcfce7}td.y{background:#fef9c3}td.o{background:#fde68a}td.r{background:#fee2e2}</style>`);
-$('dTo').closest('.row').insertAdjacentHTML('afterend', '<label>Picker</label><select id="dPick"><option value="">All</option></select>');
+$('tabDash').innerHTML = '<div id="dashOut"></div>';
 
-let dash = null, view = 'Picker + Date', find = '', only = null;
-/* Card tap: [table, column index, test] */
+/* Card: [table, date column, filter column, test, dikhane wale columns] */
 const DRILL = {
-  'Racks Complete': ['Rack wise', 1, v => v === 'Complete'],
-  'Racks Partial': ['Rack wise', 1, v => v === 'Partial'],
-  'Racks Pending': ['Rack wise', 1, v => v === 'Pending'],
-  'Bins Partial': ['Bin wise', 2, v => /^Partial/.test(v)],
-  'Short Qty': ['Issues', 5, v => v === 'Short'],
-  'Damage Qty': ['Issues', 5, v => v === 'Damage'],
-  'Variance Qty': ['Bin wise', 11, v => Number(v) !== 0]
+  'Picker Wise Details': ['Picker + Date', 0, 0, null, [0, 1, 2, 5, 4, 7, 12, 13, 14]],
+  'New SKU / Qty Badhi': ['Changes', 7],
+  'Total Racks': ['Rack wise', 5],
+  'Racks Complete': ['Rack wise', 5, 1, v => v === 'Complete'],
+  'Racks Partial': ['Rack wise', 5, 1, v => v === 'Partial'],
+  'Racks Pending': ['Rack wise', 5, 1, v => v === 'Pending'],
+  'Total Bins': ['Bin wise', 13],
+  'Bins Partial': ['Bin wise', 13, 2, v => /^Partial/.test(v)],
+  'Short Qty': ['Issues', 0, 5, v => v === 'Short'],
+  'Damage Qty': ['Issues', 0, 5, v => v === 'Damage'],
+  'Sold Qty': ['Issues', 0, 5, v => v === 'Sold'],
+  'Variance Qty': ['Bin wise', 13, 11, v => Number(v) !== 0]
 };
-function openCard(name) {
-  const [table, col, test] = DRILL[name];
-  view = table; find = ''; only = { name, col, test };
-  $('dFind').value = ''; drawTable();
-  $('dTable').closest('.card').scrollIntoView({ behavior: 'smooth' });
-}
-function clearOnly() { only = null; drawTable(); }
+let dash = null, open_ = null;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const baseTab = showTab;
 showTab = t => {
-  baseTab(t === 'dash' ? 'info' : t);
-  if (t === 'dash') { $('tabInfo').style.display = 'none'; $('tbInfo').className = ''; loadDash(); }
-  $('tabDash').style.display = t === 'dash' ? 'block' : 'none';
-  $('tbDash').className = t === 'dash' ? 'on' : '';
-  document.querySelector('main').style.maxWidth = t === 'dash' ? '1400px' : '640px';
+  if (t !== 'dash') return baseTab(t);
+  $('tabCC').style.display = $('tabInfo').style.display = 'none';
+  $('tabDash').style.display = 'block';
+  document.querySelector('main').style.maxWidth = '1400px';
+  loadDash();
 };
 function loadDash() {
   $('dashOut').innerHTML = '<p class="muted">Loading…</p>';
-  api('getDashboard', [{ from: $('dFrom').value, to: $('dTo').value, picker: $('dPick').value }]).then(d => {
-    dash = d;
-    const sel = $('dPick').value;
-    $('dPick').innerHTML = '<option value="">All</option>' + d.names.map(n => `<option>${esc(n)}</option>`).join('');
-    $('dPick').value = sel;
-    const pct = n => d.bins ? n * 100 / d.bins : 0;
-    $('dashOut').innerHTML = `<div class="card"><b>${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
-      <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
-      <span class="muted">Cards, rack aur bin = current status. Filter Picker+Date, Daily Log aur Issues par lagta hai.</span></div>
-      <div class="cards">${d.cards.map(c => DRILL[c[0]] ? `<div class="tap" role="button" tabindex="0" onclick="openCard('${c[0]}')">${c[0]} ›<b>${esc(c[1])}</b></div>` : `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>
-      <div class="card"><div class="chips">${Object.keys(d.tables).map(k => `<button onclick="setView('${k}')">${k}</button>`).join('')}</div>
-      <div class="searchrow"><input type="search" id="dFind" placeholder="Table me search (rack, bin, naam, status)" oninput="find=this.value;drawTable()">
-      <button class="btn-sec" onclick="csv()">CSV</button></div><div id="dTable"></div></div>`;
-    $('dFind').value = find;
-    drawTable();
-  }, e => { $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p>`; });
+  api('getDashboard', [{}]).then(d => { dash = d; home(); },
+    e => { $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Dobara try karo</button>`; });
 }
-function setView(k) { view = k; find = ''; only = null; $('dFind').value = ''; drawTable(); }
-function rowsNow() {
-  const q = find.trim().toLowerCase();
-  return dash.tables[view].rows.filter(r => (!only || only.test(String(r[only.col]))) && (!q || r.join(' ').toLowerCase().includes(q)));
+function home() {
+  open_ = null;
+  const pct = n => d.bins ? n * 100 / d.bins : 0, d = dash;
+  const cards = [['Picker Wise Details', new Set(d.tables['Picker + Date'].rows.map(r => r[1])).size],
+    ['New SKU / Qty Badhi', d.tables.Changes.rows.length], ...d.cards];
+  $('dashOut').innerHTML = `<div class="card"><b>${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
+    <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
+    <button class="btn-sec" onclick="loadDash()">⟳ Refresh</button></div>
+    <div class="cards">${cards.map(c => DRILL[c[0]]
+      ? `<div class="tap" role="button" tabindex="0" onclick="openCard('${c[0]}')">${c[0]} ›<b>${esc(c[1])}</b></div>`
+      : `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>`;
+}
+function openCard(name) {
+  open_ = name;
+  $('dashOut').innerHTML = `<div class="card"><div class="bar"><button class="btn-sec" onclick="home()">← Back</button><b>${name}</b>
+    <button class="btn-sec" onclick="csv()">CSV</button></div>
+    <div class="row"><div><label>Date select karo</label><input type="date" id="dDay" onchange="drawTable()"></div>
+    <div><label>Search</label><input type="search" id="dFind" placeholder="naam, rack, bin, SKU" oninput="drawTable()"></div></div>
+    <button class="btn-sec" style="margin-top:8px" onclick="$('dDay').value='';drawTable()">Sab dates</button><div id="dTable"></div></div>`;
+  drawTable();
+  window.scrollTo(0, 0);
+}
+function view() {
+  const [key, dateCol, col, test, cols] = DRILL[open_], t = dash.tables[key];
+  const p = $('dDay').value.split('-');
+  const day = p.length === 3 ? p[2] + '-' + MONTHS[p[1] - 1] + '-' + p[0] : '';
+  const q = $('dFind').value.trim().toLowerCase();
+  const stamp = v => Date.parse(String(v).replace(/-/g, ' ')) || 0;
+  const rows = t.rows.filter(r => (!test || test(String(r[col]))) && (!day || r[dateCol] === day))
+    .sort((a, b) => stamp(b[dateCol]) - stamp(a[dateCol]))
+    .map(r => cols ? cols.map(i => r[i]) : r)
+    .filter(r => !q || r.join(' ').toLowerCase().includes(q));
+  return { head: cols ? ['Date', 'Picker', 'Total Racks', 'Total Bins', 'Partial Racks', 'Partial Bins', 'Short', 'Damage', 'Sold'] : t.head, rows };
 }
 function tone(c) {
   return /^Complete($| \()/.test(c) ? 'g' : /^Partial($| \()/.test(c) ? 'y' : /^Pending($| \()/.test(c) ? 'o' : /^Re-count/.test(c) ? 'r' : '';
 }
 function drawTable() {
-  document.querySelectorAll('.chips button').forEach(b => b.className = b.textContent === view ? 'on' : '');
-  const rows = rowsNow(), link = view === 'Picker + Date';
-  $('dTable').innerHTML = (only ? `<p><b>${only.name}</b> ki detail <button class="btn-sec" onclick="clearOnly()">Sab dikhao ✕</button></p>` : '') + `<p class="muted">${rows.length} rows${rows.length > 300 ? ' (pehli 300 dikh rahi hain, CSV me sab)' : ''}${link ? '. Row par tap karo to us din ka Daily Log khulega.' : ''}</p>
-    <div class="scroll"><table><tr>${dash.tables[view].head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>` +
-    rows.slice(0, 300).map((r, i) => `<tr${link ? ` onclick="openDay(${i})"` : ''}>` +
-      r.map(c => `<td class="${tone(String(c))}" title="${esc(c)}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table></div>';
-}
-function openDay(i) {
-  const r = rowsNow()[i];
-  view = 'Daily Log'; only = null; find = r[0] + ' ' + r[1]; $('dFind').value = find; drawTable();
+  const v = view();
+  $('dTable').innerHTML = `<p class="muted">${v.rows.length} rows${v.rows.length > 300 ? ' (pehli 300, CSV me sab)' : ''}</p>` + (v.rows.length
+    ? `<div class="scroll"><table><tr>${v.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>` +
+      v.rows.slice(0, 300).map(r => '<tr>' + r.map(c => `<td class="${tone(String(c))}" title="${esc(c)}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table></div>'
+    : '<p class="muted">Koi data nahi.</p>');
 }
 function csv() {
-  const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const text = [dash.tables[view].head, ...rowsNow()].map(r => r.map(q).join(',')).join('\r\n');
+  const v = view();
+  const q = x => { let s = String(x ?? ''); if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
-  a.download = 'cc-' + view.replace(/\W+/g, '-') + '.csv';
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + [v.head, ...v.rows].map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = 'cc-' + open_.replace(/\W+/g, '-') + '.csv';
   a.click();
 }
 
@@ -147,8 +154,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 if (auth) {
   $('login').remove();
   $('who').textContent = auth.user;
-  if (auth.role === 'admin') $('tbDash').style.display = '';
-  init();
+  if (auth.role === 'admin') {
+    document.querySelector('.tabs').style.display = 'none';
+    $('sub').textContent = 'Admin Dashboard';
+    showTab('dash');
+  } else init();
 }
 
 /* Pickers: sirf naam select, PIN sirf admin */
