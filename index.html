@@ -61,12 +61,12 @@
 
   <div id="tabInfo" style="display:none">
     <div class="card">
-      <label>Product scan karo ya SKU / Barcode / naam likho</label>
+      <label>Scan a product or type SKU / barcode / name</label>
       <div class="searchrow">
-        <input type="search" id="infoSearch" placeholder="🔍 SKU code / barcode / naam" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();lookupInfo(this.value);}">
+        <input type="search" id="infoSearch" placeholder="🔍 SKU code / barcode / name" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();lookupInfo(this.value);}">
         <button type="button" class="scanbtn" onclick="openInfoScan()" title="Product scan">📷</button>
       </div>
-      <button type="button" class="btn-sec" style="width:100%;margin-top:8px" onclick="lookupInfo($('infoSearch').value)">Info dekho</button>
+      <button type="button" class="btn-sec" style="width:100%;margin-top:8px" onclick="lookupInfo($('infoSearch').value)">Show info</button>
       <div id="infoStatus" class="muted"></div>
     </div>
     <div id="infoList"></div>
@@ -79,7 +79,7 @@
     <input type="date" id="date">
     <label>Picker Name</label>
     <select id="pickerSel" style="display:none"></select>
-    <input type="text" id="pickerTxt" placeholder="Apna naam likho" style="display:none">
+    <input type="text" id="pickerTxt" placeholder="Enter your name" style="display:none">
     <div class="row">
       <div><label>Start Time</label>
         <div class="timebox"><input type="time" id="start"><button class="btn-sec" type="button" onclick="setNow('start')">Now</button></div></div>
@@ -90,11 +90,11 @@
     </div>
     <label>Bin</label>
     <div class="searchrow">
-      <input type="search" id="binSearch" placeholder="🔍 Bin type ya scan karo" autocomplete="off" autocapitalize="characters" oninput="onBinType()" onkeydown="if(event.key==='Enter'){event.preventDefault();matchBin(this.value);}">
+      <input type="search" id="binSearch" placeholder="🔍 Type or scan bin" autocomplete="off" autocapitalize="characters" oninput="onBinType()" onkeydown="if(event.key==='Enter'){event.preventDefault();matchBin(this.value);}">
       <button type="button" class="scanbtn" onclick="openBinScan()" title="Bin scan">📷</button>
     </div>
     <div id="binStatus" class="muted"></div>
-    <select id="bin" onchange="loadBin()" style="margin-top:6px"><option value="">— Bin select karo —</option></select>
+    <select id="bin" onchange="loadBin()" style="margin-top:6px"><option value="">— Select bin —</option></select>
   </div>
 
   <div class="card" id="skuCard" style="display:none">
@@ -105,12 +105,12 @@
     </div>
     <input type="file" id="scanFile" accept="image/*" capture="environment" style="display:none" onchange="onScanPhoto(this)">
     <div id="scanStatus" class="muted"></div>
-    <div style="margin-top:8px"><button class="btn-sec" type="button" onclick="markAll()">✅ Baaki sab Available mark karo</button></div>
+    <div style="margin-top:8px"><button class="btn-sec" type="button" onclick="markAll()">✅ Mark all remaining as Available</button></div>
     <div id="skuList"></div>
   </div>
 
   <button class="btn-pri" id="submitBtn" onclick="submit()" disabled>Submit Count</button>
-  <p class="muted" style="text-align:center">Har SKU par ✅ Available (system jitna mila) ya ❌ Not Available mark karo, phir Short / Damage / Sold aur uski qty bharo.</p>
+  <p class="muted" style="text-align:center">Mark each SKU as ✅ Available (found as per system) or ❌ Not Available, then choose Short / Damage / Sold and enter the qty.</p>
   </div>
 </main>
 
@@ -137,7 +137,7 @@ function init(){
     countedToday = d.countedToday || [];
     if(d.pickers.length){
       const s=$('pickerSel'); s.style.display='block';
-      s.innerHTML='<option value="">— Naam select karo —</option>'+d.pickers.map(p=>`<option>${esc(p)}</option>`).join('');
+      s.innerHTML='<option value="">— Select name —</option>'+d.pickers.map(p=>`<option>${esc(p)}</option>`).join('');
       const saved=localStorage.getItem('cc_picker'); if(saved && d.pickers.includes(saved)) s.value=saved;
     } else {
       $('pickerTxt').style.display='block'; $('pickerTxt').value=localStorage.getItem('cc_picker')||'';
@@ -155,9 +155,9 @@ function normBin(s){return String(s||'').toUpperCase().replace(/\s+/g,'');}
 function renderBinOptions(){
   const q=normBin($('binSearch').value), cur=$('bin').value;
   const list=q ? allBins.filter(b=>normBin(b).includes(q)) : allBins;
-  const head = q ? `— ${list.length} bin match —` : '— Bin select karo —';
+  const head = q ? `— ${list.length} bins match —` : '— Select bin —';
   $('bin').innerHTML='<option value="">'+head+'</option>'+
-    list.map(b=>`<option value="${esc(b)}">${esc(b)}${countedToday.includes(b)?'  ✓ (count ho chuka)':''}</option>`).join('');
+    list.map(b=>`<option value="${esc(b)}">${esc(b)}${countedToday.includes(b)?'  ✓ (already counted)':''}</option>`).join('');
   if(cur && list.includes(cur)) $('bin').value=cur;
 }
 function findBin(text){
@@ -181,7 +181,7 @@ function matchBin(text){
   const b=findBin(text);
   if(!b){
     renderBinOptions();
-    $('binStatus').innerHTML='⚠️ <b>'+esc(text)+'</b> naam ka bin nahi mila. Dropdown se select karo.';
+    $('binStatus').innerHTML='⚠️ <b>'+esc(text)+'</b>: bin not found. Select it from the dropdown.';
     if(navigator.vibrate) navigator.vibrate([80,60,80]);
     return;
   }
@@ -189,7 +189,7 @@ function matchBin(text){
 }
 function pickBin(b){
   $('binSearch').value=b; renderBinOptions(); $('bin').value=b;
-  $('binStatus').innerHTML='✅ Bin mila: <b>'+esc(b)+'</b>'+(countedToday.includes(b)?' (aaj count ho chuka hai)':'');
+  $('binStatus').innerHTML='✅ Bin found: <b>'+esc(b)+'</b>'+(countedToday.includes(b)?' (already counted)':'');
   if(navigator.vibrate) navigator.vibrate(60);
   loadBin();
 }
@@ -224,21 +224,21 @@ function render(){
       </div>
       <div class="shortbox">
         <select onchange="items[${i}].reason=this.value;render()">
-          <option value="">— Short / Damage / Sold select karo —</option>
+          <option value="">— Select Short / Damage / Sold —</option>
           ${['Short','Damage','Sold'].map(r=>`<option ${it.reason===r?'selected':''}>${r}</option>`).join('')}
         </select>
-        <input type="number" inputmode="numeric" min="1" max="${esc(it.qty)}" placeholder="${it.reason?esc(it.reason)+' qty kitni?':'Qty kitni?'}" value="${esc(it.issueQty)}" oninput="items[${i}].issueQty=this.value;updateProgress()">
+        <input type="number" inputmode="numeric" min="1" max="${esc(it.qty)}" placeholder="${it.reason?esc(it.reason)+' qty?':'Enter qty'}" value="${esc(it.issueQty)}" oninput="items[${i}].issueQty=this.value;updateProgress()">
         <input type="text" placeholder="Remarks" value="${esc(it.remarks)}" oninput="items[${i}].remarks=this.value">
       </div>
     </div>`;
   }).join('');
-  $('skuList').innerHTML = items.length ? (html || '<p class="muted">Koi match nahi mila.</p>') : '<p class="muted">Is bin me koi SKU nahi hai.</p>';
+  $('skuList').innerHTML = items.length ? (html || '<p class="muted">No match found.</p>') : '<p class="muted">This bin has no SKUs.</p>';
   updateProgress();
 }
 
 function setStatus(i,s){
   items[i].status=s; if(s==='Available'){items[i].reason='';items[i].issueQty='';}
-  if(scanHit===i && s==='Available'){scanHit=-1; $('search').value=''; $('scanStatus').textContent='✅ Marked. Agla scan karo.';}
+  if(scanHit===i && s==='Available'){scanHit=-1; $('search').value=''; $('scanStatus').textContent='✅ Marked. Scan the next one.';}
   render();
 }
 function markAll(){items.forEach(it=>{if(!it.status) it.status='Available';}); render();}
@@ -255,13 +255,13 @@ function submit(){
   clearMsg();
   if(!$('end').value) setNow('end');
   const bad=items.find(i=>i.status==='NA' && (!i.reason || !(Number(i.issueQty)>0)));
-  if(bad){showMsg('Not Available SKU par Short/Damage/Sold select karo aur qty bharo: '+(bad.code||bad.name),'err');return;}
+  if(bad){showMsg('For Not Available SKUs, select Short/Damage/Sold and enter qty: '+(bad.code||bad.name),'err');return;}
   const over=items.find(i=>i.status==='NA' && Number(i.issueQty)>Number(i.qty));
-  if(over && !confirm((over.code||over.name)+': '+over.reason+' qty ('+over.issueQty+') system qty ('+over.qty+') se zyada hai. Phir bhi submit karein?')) return;
+  if(over && !confirm((over.code||over.name)+': '+over.reason+' qty ('+over.issueQty+') is more than system qty ('+over.qty+'). Submit anyway?')) return;
   const p={date:$('date').value, picker:picker(), start:$('start').value, end:$('end').value, bin:$('bin').value,
            items:items.map(i=>({name:i.name,code:i.code,barcode:i.barcode,qty:i.qty,status:i.status==='NA'?i.reason:i.status,issueQty:i.issueQty,remarks:i.remarks}))};
-  if(!p.date||!p.picker||!p.start||!p.end||!p.bin){showMsg('Date, Picker Name, Start/End time aur Bin bharo.','err');return;}
-  if(p.end < p.start && !confirm('End time Start time se pehle hai. Phir bhi submit karein?')) return;
+  if(!p.date||!p.picker||!p.start||!p.end||!p.bin){showMsg('Fill in Date, Picker Name, Start/End time and Bin.','err');return;}
+  if(p.end < p.start && !confirm('End time is before Start time. Submit anyway?')) return;
   const btn=$('submitBtn'); btn.disabled=true; btn.textContent='Submitting…';
   localStorage.setItem('cc_picker',p.picker);
   google.script.run.withSuccessHandler(r=>{
@@ -279,29 +279,29 @@ function submit(){
 function norm(s){return String(s||'').trim().toLowerCase();}
 function strip0(s){return norm(s).replace(/^0+/,'');}
 function openScan(){
-  if(!items.length){showMsg('Pehle Bin select karo, phir scan karo.','err');return;}
+  if(!items.length){showMsg('Select a bin first, then scan.','err');return;}
   scanMode='sku'; $('scanFile').value=''; $('scanFile').click();
 }
 function matchCode(text){
   const t=norm(text); if(!t) return;
-  if(!items.length){showMsg('Pehle Bin select karo.','err');return;}
+  if(!items.length){showMsg('Select a bin first.','err');return;}
   let i=items.findIndex(it=>norm(it.barcode)===t||norm(it.code)===t);
   if(i<0) i=items.findIndex(it=>strip0(it.barcode)&&strip0(it.barcode)===strip0(t));
   if(i<0){
     scanHit=-1; $('search').value=''; render();
-    $('scanStatus').innerHTML='⚠️ <b>'+esc(text)+'</b> is bin me nahi hai.';
+    $('scanStatus').innerHTML='⚠️ <b>'+esc(text)+'</b> is not in this bin.';
     if(navigator.vibrate) navigator.vibrate([80,60,80]);
     return;
   }
   scanHit=i; $('search').value=items[i].code||items[i].barcode; render();
-  $('scanStatus').innerHTML='✅ Mila: <b>'+esc(items[i].name)+'</b> – Available ya Not Available mark karo.';
+  $('scanStatus').innerHTML='✅ Found: <b>'+esc(items[i].name)+'</b> – mark Available or Not Available.';
   if(navigator.vibrate) navigator.vibrate(60);
   const el=$('sku'+i); if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function onScanPhoto(input){
   const f=input.files&&input.files[0]; if(!f) return;
   const mode=scanMode, st=$(mode==='bin'?'binStatus':mode==='info'?'infoStatus':'scanStatus');
-  st.textContent='🔎 Barcode padh raha hun…';
+  st.textContent='🔎 Reading barcode…';
   const img=new Image();
   img.onload=async()=>{
     try{
@@ -317,11 +317,11 @@ function onScanPhoto(input){
         const reader=new ZXing.BrowserMultiFormatReader(hints);
         try{const r=await reader.decodeFromImageUrl(c.toDataURL('image/jpeg',0.9)); text=r.getText();}catch(e){}
       }
-      if(!text){st.textContent='❌ Barcode nahi padh paaya. Barcode ko paas se, seedha aur saaf photo lo.';return;}
+      if(!text){st.textContent='❌ Could not read the barcode. Take a close, straight and clear photo.';return;}
       if(mode==='bin') matchBin(text); else if(mode==='info'){$('infoSearch').value=text; lookupInfo(text);} else matchCode(text);
     }finally{URL.revokeObjectURL(img.src);}
   };
-  img.onerror=()=>{st.textContent='❌ Photo load nahi hui, dobara try karo.';};
+  img.onerror=()=>{st.textContent='❌ Photo did not load. Try again.';};
   img.src=URL.createObjectURL(f);
 }
 
@@ -335,21 +335,21 @@ function showTab(t){
 function openInfoScan(){scanMode='info'; $('scanFile').value=''; $('scanFile').click();}
 function lookupInfo(text){
   const q=String(text||'').trim(); if(!q) return;
-  $('infoStatus').textContent='🔎 Dhundh raha hun…'; $('infoList').innerHTML='';
+  $('infoStatus').textContent='🔎 Searching…'; $('infoList').innerHTML='';
   const curBin=$('bin').value;
   google.script.run.withSuccessHandler(r=>{
     if(!r.products.length){
-      $('infoStatus').innerHTML='⚠️ <b>'+esc(q)+'</b> Raw Data me nahi mila.';
+      $('infoStatus').innerHTML='⚠️ <b>'+esc(q)+'</b> not found in Raw Data.';
       if(navigator.vibrate) navigator.vibrate([80,60,80]); return;
     }
     if(navigator.vibrate) navigator.vibrate(60);
-    $('infoStatus').innerHTML=(r.exact?'✅ Product mila':'🔎 '+r.products.length+' product match'+(r.more?' (pehle 20 dikha rahe)':''))+'';
+    $('infoStatus').innerHTML=(r.exact?'✅ Product found':'🔎 '+r.products.length+' product(s) match'+(r.more?' (showing first 20)':''))+'';
     $('infoList').innerHTML=r.products.map(p=>`<div class="card pinfo">
       <div class="nm" style="font-weight:700">${esc(p.name)}</div>
       <div class="meta muted">Code: ${esc(p.code)} &nbsp;|&nbsp; Barcode: ${esc(p.barcode)}</div>
-      <div style="margin-top:4px">Kul <b>${p.bins.length}</b> bin me mapped · Total System Qty: <b>${esc(p.total)}</b></div>
+      <div style="margin-top:4px">Mapped in <b>${p.bins.length}</b> bin(s) · Total System Qty: <b>${esc(p.total)}</b></div>
       <table><tr><th>Bin Location</th><th class="q">System Qty</th></tr>
-      ${p.bins.map(b=>`<tr class="${b.bin===curBin?'cur':''}"><td>${esc(b.bin)}${b.bin===curBin?' ← abhi wala bin':''}</td><td class="q">${esc(b.qty)}</td></tr>`).join('')}
+      ${p.bins.map(b=>`<tr class="${b.bin===curBin?'cur':''}"><td>${esc(b.bin)}${b.bin===curBin?' ← current bin':''}</td><td class="q">${esc(b.qty)}</td></tr>`).join('')}
       </table></div>`).join('');
     $('infoSearch').select();
   }).withFailureHandler(e=>{$('infoStatus').textContent='❌ '+e.message;}).getProductInfo(q);
@@ -357,7 +357,7 @@ function lookupInfo(text){
 
 init();
 </script>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

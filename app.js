@@ -11,14 +11,14 @@ document.head.insertAdjacentHTML('beforeend', `<link rel="manifest" href="manife
 .meter i{background:#16a34a}.meter u{background:#f59e0b}</style>`);
 document.body.insertAdjacentHTML('afterbegin', `<div id="login"><form class="card" onsubmit="login(event)">
 <h2 style="margin:0">📦 Cycle Count</h2>
-<label for="lu">Naam</label><input id="lu" autocomplete="username" required>
+<label for="lu">Name</label><input id="lu" autocomplete="username" required>
 <label for="lp">PIN</label><input id="lp" type="password" inputmode="numeric" autocomplete="current-password" required>
 <div id="lerr" class="muted" style="margin:10px 0"></div><button class="btn-pri">Login</button></form></div>`);
 $('sub').insertAdjacentHTML('afterend', ' <small id="who"></small> <button type="button" onclick="logout()" style="float:right;padding:6px 10px">Logout</button>');
 $('tbInfo').insertAdjacentHTML('afterend', `<button type="button" id="tbDash" style="display:none" onclick="showTab('dash')">📊 Dashboard</button>`);
 $('tabCC').insertAdjacentHTML('beforebegin', `<div id="tabDash" style="display:none"><div class="card">
 <div class="row"><div><label>From</label><input type="date" id="dFrom"></div><div><label>To</label><input type="date" id="dTo"></div></div>
-<button type="button" class="btn-pri" style="margin-top:10px" onclick="loadDash()">Dashboard refresh karo</button></div><div id="dashOut"></div></div>`);
+<button type="button" class="btn-pri" style="margin-top:10px" onclick="loadDash()">Refresh dashboard</button></div><div id="dashOut"></div></div>`);
 
 let auth = null;
 try { auth = JSON.parse(localStorage.getItem('cc_auth')); } catch (e) {}
@@ -29,7 +29,7 @@ async function api(fn, args, cred = auth) {
   try {
     const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, store: cred.store, user: cred.user, pin: cred.pin }) });
     j = await r.json();
-  } catch (e) { throw new Error('Server se connect nahi hua. Internet aur API URL check karo.'); }
+  } catch (e) { throw new Error('Could not connect to the server. Check the internet connection and API URL.'); }
   if (!j.ok) throw new Error(j.error);
   return j.data;
 }
@@ -48,7 +48,7 @@ function logout() { localStorage.removeItem('cc_auth'); location.reload(); }
 async function login(ev) {
   ev.preventDefault();
   const cred = { store: $('ls').value.trim().toUpperCase(), user: $('lu').value.trim(), pin: $('lp').value.trim() };
-  $('lerr').textContent = 'Check ho raha hai…';
+  $('lerr').textContent = 'Checking…';
   try {
     const u = await api('login', [], cred);
     localStorage.setItem('cc_auth', JSON.stringify({ ...cred, user: u.name, role: u.role, title: u.title }));
@@ -71,7 +71,7 @@ $('tabDash').innerHTML = '<div id="dashOut"></div><div id="monthOut"></div>';
 /* Card: [table, date column, filter column, test, dikhane wale columns] */
 const DRILL = {
   'Picker Wise Details': ['Picker + Date', 0, 0, null, [0, 1, 2, 5, 4, 7, 12, 13, 14]],
-  'New SKU / Qty Badhi': ['Changes', 7],
+  'New SKU / Qty Increased': ['Changes', 7],
   'Total Racks': ['Rack wise', 5],
   'Racks Complete': ['Rack wise', 5, 1, v => v === 'Complete'],
   'Racks Partial': ['Rack wise', 5, 1, v => v === 'Partial'],
@@ -99,13 +99,13 @@ function loadDash() {
   const me = ++run; // sirf sabse naye store ka jawab dikhao
   $('dashOut').innerHTML = '<p class="muted">Loading…</p>';
   api('getDashboard', [{ store: picked }]).then(d => { if (me !== run) return; dash = d; home(); },
-    e => { if (me !== run) return; $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Dobara try karo</button>`; });
+    e => { if (me !== run) return; $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Try again</button>`; });
 }
 function home() {
   open_ = null;
   const pct = n => d.bins ? n * 100 / d.bins : 0, d = dash;
   const cards = [['Picker Wise Details', new Set(d.tables['Picker + Date'].rows.map(r => r[1])).size],
-    ['New SKU / Qty Badhi', d.tables.Changes.rows.length], ...d.cards];
+    ['New SKU / Qty Increased', d.tables.Changes.rows.length], ...d.cards];
   $('dashOut').innerHTML = `<div class="card"><b>${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
     <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
     <button class="btn-sec" onclick="loadDash()">⟳ Refresh</button></div>
@@ -114,7 +114,7 @@ function home() {
       : `<div>${c[0]}<b>${esc(c[1])}</b></div>`).join('')}</div>`;
   drawMonths();
 }
-/* ---------- Mahine wise CC % ---------- */
+/* ---------- Monthly CC % ---------- */
 let months = null, monthErr = '';
 function loadMonths() {
   api('getMonths', []).then(m => { months = m; monthErr = ''; }, e => { monthErr = e.message; }).then(() => {
@@ -138,15 +138,15 @@ function drawMonths() {
     const sum = (m, k) => list.filter(y => y.month === m).reduce((t, y) => t + y[k], 0);
     rows.push(['TOTAL', ...names.map(m => pc(sum(m, 'done'), sum(m, 'bins')))]);
   } else {
-    head = ['Mahina', 'CC %', 'Bins Complete', 'Total Bins', 'Short', 'Damage', 'Sold', 'Variance'];
+    head = ['Month', 'CC %', 'Bins Complete', 'Total Bins', 'Short', 'Damage', 'Sold', 'Variance'];
     rows = names.map(m => list.find(x => x.month === m)).map(x => [x.month, pc(x.done, x.bins), x.done, x.bins, x.sq, x.dq, x.soq, x.varQ]);
     if (dash) {
       const c = Object.fromEntries(dash.cards);
-      rows.unshift(['Abhi chalu', pc(dash.done, dash.bins), dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
+      rows.unshift(['Current', pc(dash.done, dash.bins), dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
     }
   }
-  box.innerHTML = `<div class="card"><b>📅 Mahine wise CC %</b>` + (monthErr ? `<p class="msg err">${esc(monthErr)}</p>` :
-    (names.length ? '' : '<p class="muted">Abhi koi mahina band nahi hua. Mahina band hone par uska % yahan save dikhega.</p>') +
+  box.innerHTML = `<div class="card"><b>📅 Monthly CC %</b>` + (monthErr ? `<p class="msg err">${esc(monthErr)}</p>` :
+    (names.length ? '' : '<p class="muted">No month has been closed yet. When a month is closed, its % will be shown here.</p>') +
     (names.length || !all ? `<div class="scroll" style="margin-top:8px"><table><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${
       rows.map(r => `<tr${r[0] === 'TOTAL' ? ' style="font-weight:700;background:#e5e7eb"' : ''}>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div>` : '')) + '</div>';
 }
@@ -155,9 +155,9 @@ function openCard(name) {
   $('monthOut').innerHTML = '';
   $('dashOut').innerHTML = `<div class="card"><div class="bar"><button class="btn-sec" onclick="home()">← Back</button><b>${name}</b>
     <button class="btn-sec" onclick="csv()">CSV</button></div>
-    <div class="row"><div><label>Date select karo</label><input type="date" id="dDay" onchange="drawTable()"></div>
-    <div><label>Search</label><input type="search" id="dFind" placeholder="naam, rack, bin, SKU" oninput="drawTable()"></div></div>
-    <button class="btn-sec" style="margin-top:8px" onclick="$('dDay').value='';drawTable()">Sab dates</button><div id="dTable"></div></div>`;
+    <div class="row"><div><label>Select date</label><input type="date" id="dDay" onchange="drawTable()"></div>
+    <div><label>Search</label><input type="search" id="dFind" placeholder="name, rack, bin, SKU" oninput="drawTable()"></div></div>
+    <button class="btn-sec" style="margin-top:8px" onclick="$('dDay').value='';drawTable()">All dates</button><div id="dTable"></div></div>`;
   drawTable();
   window.scrollTo(0, 0);
 }
@@ -178,10 +178,10 @@ function tone(c) {
 }
 function drawTable() {
   const v = view();
-  $('dTable').innerHTML = `<p class="muted">${v.rows.length} rows${v.rows.length > 300 ? ' (pehli 300, CSV me sab)' : ''}</p>` + (v.rows.length
+  $('dTable').innerHTML = `<p class="muted">${v.rows.length} rows${v.rows.length > 300 ? ' (showing first 300, CSV has all)' : ''}</p>` + (v.rows.length
     ? `<div class="scroll"><table><tr>${v.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>` +
       v.rows.slice(0, 300).map(r => '<tr>' + r.map(c => `<td class="${tone(String(c))}" title="${esc(c)}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table></div>'
-    : '<p class="muted">Koi data nahi.</p>');
+    : '<p class="muted">No data.</p>');
 }
 function csv() {
   const v = view();
@@ -195,7 +195,7 @@ function csv() {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 /* ---------- Manager: store selector ---------- */
 function managerStart() {
-  $('tabDash').insertAdjacentHTML('afterbegin', '<div class="card"><label>Store select karo</label><select id="dStore" onchange="pickStore(this.value)"></select></div>');
+  $('tabDash').insertAdjacentHTML('afterbegin', '<div class="card"><label>Select store</label><select id="dStore" onchange="pickStore(this.value)"></select></div>');
   $('tabCC').style.display = $('tabInfo').style.display = 'none';
   $('tabDash').style.display = 'block';
   document.querySelector('main').style.maxWidth = '1400px';
@@ -204,7 +204,7 @@ function managerStart() {
     if (list.length) loadMonths();
     if (!list.length) {
       $('dStore').parentNode.remove();
-      $('dashOut').innerHTML = '<p class="msg err">Aapke naam par koi store nahi mila. Manager tab ka Code aur Store tab ki Sheet ID check karwao.</p>';
+      $('dashOut').innerHTML = '<p class="msg err">No store found for your name. Ask the admin to check the Manager tab and the Sheet ID in the Store tab.</p>';
       return;
     }
     if (list.length === 1) { // store manager: selector ki zaroorat nahi
@@ -234,7 +234,7 @@ async function allStores() {
   for (let i = 0; i < stores.length; i++) {
     const s = stores[i];
     if (me !== run || picked || !$('prog')) return;
-    $('prog').textContent = `Load ho raha hai ${i + 1}/${stores.length}… row par tap karke store kholo`;
+    $('prog').textContent = `Loading ${i + 1}/${stores.length}… tap a row to open the store`;
     let cells;
     try {
       const d = await api('getDashboard', [{ store: s.code }]), c = Object.fromEntries(d.cards);
@@ -246,7 +246,7 @@ async function allStores() {
   }
   sum[2] = (sum[0] ? sum[1] * 100 / sum[0] : 0).toFixed(1) + '%';
   $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`);
-  $('prog').textContent = `${stores.length} stores. Row par tap karke store kholo.` + (failed ? ` ${failed} store load nahi hue, TOTAL me shamil nahi.` : '');
+  $('prog').textContent = `${stores.length} stores. Tap a row to open the store.` + (failed ? ` ${failed} store(s) did not load and are not in TOTAL.` : '');
 }
 
 if (auth) {
@@ -272,15 +272,15 @@ function loginMode(m) {
   $('ls').value = mgr ? 'HO' : '';
   $('lp').value = $('lerr').textContent = '';
   $('lp').required = mgr;
-  $('lp').placeholder = mgr ? 'Apna PIN' : 'PIN mila hai to bharo';
+  $('lp').placeholder = mgr ? 'Your PIN' : 'Only if you have a PIN';
   const el = document.createElement(mgr ? 'input' : 'select');
   el.id = 'lu'; el.required = true;
-  if (mgr) { el.autocomplete = 'username'; el.placeholder = 'Apna naam likho'; }
+  if (mgr) { el.autocomplete = 'username'; el.placeholder = 'Enter your name'; }
   old.replaceWith(el);
   if (!mgr) setNames([]);
 }
 function setNames(names) {
-  $('lu').innerHTML = '<option value="">— Naam select karo —</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
+  $('lu').innerHTML = '<option value="">— Select name —</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
 }
 if (!auth) {
   $('lu').closest('form').querySelector('label').insertAdjacentHTML('beforebegin', `<div class="row" style="margin-top:12px">
@@ -293,7 +293,7 @@ if (!auth) {
     if (!code) return;
     if (code.toUpperCase() === 'HO') return loginMode('manager');
     const same = () => $('ls').value.trim() === code; // purana jawab ignore
-    $('lerr').textContent = 'Naam la raha hai…';
+    $('lerr').textContent = 'Loading names…';
     api('getNames', [], { store: code }).then(n => { if (same()) { setNames(n); $('lerr').textContent = ''; } },
       e => { if (same()) { setNames([]); $('lerr').textContent = e.message; } });
   };
