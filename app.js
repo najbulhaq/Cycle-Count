@@ -77,6 +77,8 @@ const DRILL = {
   'Racks Partial': ['Rack wise', 5, 1, v => v === 'Partial'],
   'Racks Pending': ['Rack wise', 5, 1, v => v === 'Pending'],
   'Total Bins': ['Bin wise', 13],
+  'Bins Complete': ['Bin wise', 13, 2, v => /^Complete/.test(v) && !/not in Raw/.test(v)],
+  'Bins Pending': ['Bin wise', 13, 2, v => /^(Pending|Re-count)/.test(v)],
   'Bins Partial': ['Bin wise', 13, 2, v => /^Partial/.test(v)],
   'Short Qty': ['Issues', 0, 5, v => v === 'Short'],
   'Damage Qty': ['Issues', 0, 5, v => v === 'Damage'],
@@ -101,6 +103,12 @@ function loadDash() {
   api('getDashboard', [{ store: picked }]).then(d => { if (me !== run) return; dash = d; home(); },
     e => { if (me !== run) return; $('dashOut').innerHTML = `<p class="msg err">${esc(e.message)}</p><button class="btn-sec" onclick="loadDash()">Try again</button>`; });
 }
+/* Raw Data kab badla: aaj nahi badla to orange */
+function rawText(r) {
+  if (!r) return '';
+  return r.empty ? 'Empty' : r.first ? 'No change since ' + r.at : r.at;
+}
+function rawOld(r) { return r && (r.empty || r.first || !r.at.startsWith(r.today)); }
 function home() {
   open_ = null;
   const pct = n => d.bins ? n * 100 / d.bins : 0, d = dash;
@@ -108,6 +116,7 @@ function home() {
     ['New SKU / Qty Increased', d.tables.Changes.rows.length], ...d.cards];
   $('dashOut').innerHTML = `<div class="card"><b>${d.round > 1 ? 'Round ' + d.round + ': ' : ''}${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
     <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
+    ${d.raw ? `<p style="margin:8px 0;font-size:14px;color:${rawOld(d.raw) ? '#b45309' : '#15803d'}">${rawOld(d.raw) ? '⚠️' : '✅'} Raw Data last updated: <b>${esc(rawText(d.raw))}</b></p>` : ''}
     <button class="btn-sec" onclick="loadDash()">⟳ Refresh</button></div>
     <div class="cards">${cards.map(c => DRILL[c[0]]
       ? `<div class="tap" role="button" tabindex="0" onclick="openCard('${c[0]}')">${c[0]} ›<b>${esc(c[1])}</b></div>`
@@ -231,24 +240,25 @@ async function allStores() {
   const me = ++run;
   drawMonths();
   $('dashOut').innerHTML = `<div class="card"><b>All stores</b><p class="muted" id="prog"></p><div class="scroll"><table id="allT"><tr>${
-    ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
+    ['Store', 'Bins', 'Complete', '% Done', 'Short', 'Damage', 'Sold', 'Variance', 'New SKU / Qty', 'Raw Data updated'].map(h => `<th>${h}</th>`).join('')}</tr></table></div></div>`;
   const sum = Array(8).fill(0);
   let failed = 0;
   for (let i = 0; i < stores.length; i++) {
     const s = stores[i];
     if (me !== run || picked || !$('prog')) return;
     $('prog').textContent = `Loading ${i + 1}/${stores.length}… tap a row to open the store`;
-    let cells;
+    let cells, raw = null;
     try {
       const d = await api('getDashboard', [{ store: s.code }]), c = Object.fromEntries(d.cards);
       cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%' + (d.round > 1 ? ' (R' + d.round + ')' : ''), c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'], d.tables.Changes.rows.length];
+      raw = d.raw;
       cells.forEach((v, k) => { sum[k] += Number(v) || 0; });
     } catch (e) { cells = [e.message]; failed++; }
     if (me !== run || picked || !$('allT')) return;
-    $('allT').insertAdjacentHTML('beforeend', `<tr onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`);
+    $('allT').insertAdjacentHTML('beforeend', `<tr onclick="pickStore('${esc(s.code)}')"><td>${esc(s.code)} - ${esc(s.name)}</td>${cells.map(v => `<td>${esc(v)}</td>`).join('')}${raw ? `<td class="${rawOld(raw) ? 'o' : 'g'}">${esc(rawText(raw))}</td>` : ''}</tr>`);
   }
   sum[2] = (sum[0] ? sum[1] * 100 / sum[0] : 0).toFixed(1) + '%';
-  $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`);
+  $('allT').insertAdjacentHTML('beforeend', `<tr style="font-weight:700;background:#e5e7eb"><td>TOTAL</td>${sum.map(v => `<td>${esc(v)}</td>`).join('')}<td></td></tr>`);
   $('prog').textContent = `${stores.length} stores. Tap a row to open the store.` + (failed ? ` ${failed} store(s) did not load and are not in TOTAL.` : '');
 }
 

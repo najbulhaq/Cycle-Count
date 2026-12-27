@@ -82,11 +82,11 @@
     <input type="text" id="pickerTxt" placeholder="Enter your name" style="display:none">
     <div class="row">
       <div><label>Start Time</label>
-        <div class="timebox"><input type="time" id="start"><button class="btn-sec" type="button" onclick="setNow('start')">Now</button></div></div>
+        <div class="timebox"><input type="time" id="start" onchange="startTouched=true;saveDraft()"><button class="btn-sec" type="button" onclick="setNow('start');startTouched=true;saveDraft()">Now</button></div></div>
     </div>
     <div class="row">
       <div><label>End Time</label>
-        <div class="timebox"><input type="time" id="end"><button class="btn-sec" type="button" onclick="setNow('end')">Now</button></div></div>
+        <div class="timebox"><input type="time" id="end" onchange="autoEnd=false"><button class="btn-sec" type="button" onclick="setNow('end')">Now</button></div></div>
     </div>
     <label>Bin</label>
     <div class="searchrow">
@@ -99,6 +99,7 @@
 
   <div class="card" id="skuCard" style="display:none">
     <div class="bar"><b id="binTitle"></b><span id="progress" class="muted"></span></div>
+    <div id="binNote" style="font-size:14px;font-weight:600;color:#92400e;margin-bottom:6px"></div>
     <div class="searchrow">
       <input type="search" id="search" placeholder="🔍 SKU name / code / barcode" oninput="scanHit=-1;render()" onkeydown="if(event.key==='Enter'){event.preventDefault();matchCode(this.value);}">
       <button type="button" class="scanbtn" onclick="openScan()" title="SKU scan">📷</button>
@@ -119,6 +120,7 @@
 let items = [];
 let scanHit = -1;
 let countedToday = [], recount = [];
+let autoDate = '', startTouched = false, autoEnd = false, loadNo = 0;
 let allBins = [];
 let scanMode = 'sku';
 let binTimer = null;
@@ -126,13 +128,32 @@ const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,'0');
 function nowHM(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes());}
 function setNow(id){$(id).value=nowHM();}
+/* Adhoora count phone me save: reload ya app band hone par bhi marks na mite (sirf usi din) */
+function draftKey(){return 'cc_draft_'+((typeof auth!=='undefined'&&auth)?auth.store+'_'+auth.user:'');}
+function drafts(){try{return JSON.parse(localStorage.getItem(draftKey()))||{};}catch(e){return {};}}
+function putDrafts(d){try{localStorage.setItem(draftKey(),JSON.stringify(d));}catch(e){}}
+function saveDraft(){
+  const bin=$('bin').value; if(!bin||!items.length) return;
+  const d=drafts();
+  if(items.some(i=>i.status)) d[bin]={day:autoDate,at:Date.now(),start:$('start').value,date:$('date').value,items};
+  else delete d[bin];
+  putDrafts(d);
+}
+function dropDraft(bin){const d=drafts(); delete d[bin]; putDrafts(d);}
+function sameList(a,b){const k=x=>x.map(i=>[i.code,i.barcode,i.name,i.qty].join('|')).sort().join('\n'); return k(a)===k(b);}
+/* App raat bhar khuli rahe to date khud aaj ki ho jaye (picker ne khud badli ho to nahi) */
+function newDay(today){
+  if(!today||today===autoDate) return;
+  if(!autoDate||$('date').value===autoDate) $('date').value=today;
+  autoDate=today;
+}
 function showMsg(t,type){const m=$('msg');m.textContent=t;m.className='msg '+type;window.scrollTo(0,0);}
 function clearMsg(){$('msg').className='msg';}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 function init(){
   google.script.run.withSuccessHandler(d=>{
-    $('date').value = d.today;
+    newDay(d.today);
     setNow('start');
     countedToday = d.countedToday || []; recount = d.recount || [];
     if(d.pickers.length){
@@ -144,6 +165,9 @@ function init(){
     }
     fillBins(d.bins);
     $('sub').textContent = d.bins.length + ' bins available';
+    const dr=drafts(); Object.keys(dr).forEach(b=>{if(dr[b].day!==d.today||!d.bins.includes(b)) delete dr[b];}); putDrafts(dr);
+    const last=Object.keys(dr).sort((a,b)=>dr[b].at-dr[a].at)[0];
+    if(last) pickBin(last);
   }).withFailureHandler(e=>showMsg(e.message,'err')).getInitData();
 }
 
@@ -199,14 +223,31 @@ function loadBin(){
   clearMsg();
   const bin=$('bin').value;
   items=[]; $('skuCard').style.display='none'; updateProgress();
-  if(!bin) return;
+  if(!bin){loadNo++; $('binNote').textContent=''; return;}
   $('skuList').innerHTML='<p class="muted">Loading…</p>'; $('skuCard').style.display='block';
   $('binTitle').textContent='Bin: '+bin;
+  const no=++loadNo;
+  $('binNote').textContent='';
   google.script.run.withSuccessHandler(rows=>{
-    items=rows.map(r=>Object.assign(r,{status:'',reason:'',issueQty:'',remarks:''}));
-    $('search').value=''; scanHit=-1; $('scanStatus').textContent=''; render();
+    if(no!==loadNo) return;               // tab tak doosra bin khul chuka
+    const d=drafts()[bin], back=d&&sameList(d.items,rows);
+    items=back ? d.items : rows.map(r=>Object.assign(r,{status:'',reason:'',issueQty:'',remarks:''}));
+    if(d&&!back) dropDraft(bin);
+    if(back){$('start').value=d.start; $('date').value=d.date;}
+    else if(!startTouched) setNow('start');
+    $('end').value=''; autoEnd=false;
+    $('search').value=''; scanHit=-1; $('scanStatus').textContent=back?'↩️ Your unfinished count was restored.':''; render();
     $('skuCard').scrollIntoView({behavior:'smooth',block:'start'});
-  }).withFailureHandler(e=>showMsg(e.message,'err')).getSkusForBin(bin);
+  }).withFailureHandler(e=>{if(no===loadNo) showMsg(e.message,'err');}).getSkusForBin(bin);
+  google.script.run.withSuccessHandler(b=>{
+    newDay(b.today);
+    countedToday=countedToday.filter(x=>x!==bin); recount=recount.filter(x=>x!==bin);
+    if(b.state==='done') countedToday.push(bin); else if(b.state==='recount') recount.push(bin);
+    if(no!==loadNo) return;
+    renderBinOptions();
+    $('binNote').textContent = b.state==='done' ? '⚠️ Already counted by '+b.by+' on '+b.date+'. Count again only if needed.'
+      : b.state==='recount' ? '⚠️ New stock came after the last count. Please recount this bin.' : '';
+  }).withFailureHandler(()=>{}).getBinStatus(bin);
 }
 
 function render(){
@@ -228,7 +269,7 @@ function render(){
           ${['Short','Damage','Sold'].map(r=>`<option ${it.reason===r?'selected':''}>${r}</option>`).join('')}
         </select>
         <input type="number" inputmode="numeric" min="1" max="${esc(it.qty)}" placeholder="${it.reason?esc(it.reason)+' qty?':'Enter qty'}" value="${esc(it.issueQty)}" oninput="items[${i}].issueQty=this.value;updateProgress()">
-        <input type="text" placeholder="Remarks" value="${esc(it.remarks)}" oninput="items[${i}].remarks=this.value">
+        <input type="text" placeholder="Remarks" value="${esc(it.remarks)}" oninput="items[${i}].remarks=this.value;saveDraft()">
       </div>
     </div>`;
   }).join('');
@@ -247,13 +288,14 @@ function updateProgress(){
   const done=items.filter(i=>i.status).length, sh=items.filter(i=>i.status==='NA').length;
   $('progress').textContent = items.length ? `${done}/${items.length} marked · ${sh} not available` : '';
   $('submitBtn').disabled = !items.length || done < items.length;
+  saveDraft();
 }
 
 function picker(){return ($('pickerSel').style.display==='block'?$('pickerSel').value:$('pickerTxt').value).trim();}
 
 function submit(){
   clearMsg();
-  if(!$('end').value) setNow('end');
+  if(!$('end').value||autoEnd){setNow('end'); autoEnd=true;}
   const bad=items.find(i=>i.status==='NA' && (!i.reason || !(Number(i.issueQty)>0)));
   if(bad){showMsg('For Not Available SKUs, select Short/Damage/Sold and enter qty: '+(bad.code||bad.name),'err');return;}
   const over=items.find(i=>i.status==='NA' && Number(i.issueQty)>Number(i.qty));
@@ -268,6 +310,7 @@ function submit(){
     showMsg(`✅ Submitted! Bin ${p.bin} · ${r.count} SKUs · ${r.short} not available (ID: ${r.id})`,'ok');
     if(!countedToday.includes(p.bin)) countedToday.push(p.bin);
     recount=recount.filter(b=>b!==p.bin);
+    dropDraft(p.bin); startTouched=false; autoEnd=false; loadNo++;
     $('binSearch').value=''; $('binStatus').textContent=''; $('bin').value=''; renderBinOptions();
     items=[]; $('skuCard').style.display='none'; $('end').value=''; setNow('start');
     btn.textContent='Submit Count'; updateProgress();
