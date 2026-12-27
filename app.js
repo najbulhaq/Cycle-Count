@@ -106,7 +106,7 @@ function home() {
   const pct = n => d.bins ? n * 100 / d.bins : 0, d = dash;
   const cards = [['Picker Wise Details', new Set(d.tables['Picker + Date'].rows.map(r => r[1])).size],
     ['New SKU / Qty Increased', d.tables.Changes.rows.length], ...d.cards];
-  $('dashOut').innerHTML = `<div class="card"><b>${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
+  $('dashOut').innerHTML = `<div class="card"><b>${d.round > 1 ? 'Round ' + d.round + ': ' : ''}${pct(d.done).toFixed(1)}% complete (${d.done} of ${d.bins} bins)</b>
     <div class="meter"><i style="width:${pct(d.done)}%"></i><u style="width:${pct(d.partial)}%"></u></div>
     <button class="btn-sec" onclick="loadDash()">⟳ Refresh</button></div>
     <div class="cards">${cards.map(c => DRILL[c[0]]
@@ -127,22 +127,25 @@ function drawMonths() {
   const when = m => MONTHS.indexOf(m.slice(0, 3)) + Number(m.slice(4)) * 12;
   const pc = (d, b) => b ? (d * 100 / b).toFixed(1) + '%' : '–';
   const list = (months || []).filter(x => !picked || x.code === picked);
+  const rn = x => x.round > 1 ? ' (Round ' + x.round + ')' : '';
+  const best = (m, c) => list.filter(y => y.month === m && y.code === c).sort((a, b) => b.pct - a.pct)[0];
   const names = [...new Set(list.map(x => x.month))].sort((a, b) => when(b) - when(a));
   let head, rows;
   if (all) {
     head = ['Store', ...names];
     rows = stores.map(s => [s.code + ' - ' + s.name, ...names.map(m => {
-      const x = list.find(y => y.month === m && y.code === s.code);
-      return x ? pc(x.done, x.bins) : '–';
+      const r = list.filter(y => y.month === m && y.code === s.code).sort((a, b) => a.round - b.round);
+      return r.length ? r.map(x => (r.length > 1 || x.round > 1 ? 'R' + x.round + ': ' : '') + pc(x.done, x.bins)).join(' | ') : '–';
     })]);
-    const sum = (m, k) => list.filter(y => y.month === m).reduce((t, y) => t + y[k], 0);
+    // TOTAL: har store ka sabse achha round, taaki ek store do baar na gine
+    const sum = (m, k) => [...new Set(list.filter(y => y.month === m).map(y => y.code))].reduce((t, c) => t + best(m, c)[k], 0);
     rows.push(['TOTAL', ...names.map(m => pc(sum(m, 'done'), sum(m, 'bins')))]);
   } else {
     head = ['Month', 'CC %', 'Bins Complete', 'Total Bins', 'Short', 'Damage', 'Sold', 'Variance'];
-    rows = names.map(m => list.find(x => x.month === m)).map(x => [x.month, pc(x.done, x.bins), x.done, x.bins, x.sq, x.dq, x.soq, x.varQ]);
+    rows = names.flatMap(m => list.filter(x => x.month === m).sort((a, b) => b.round - a.round)).map(x => [x.month + (list.some(y => y.month === x.month && y.round > 1) ? ' (Round ' + x.round + ')' : ''), pc(x.done, x.bins), x.done, x.bins, x.sq, x.dq, x.soq, x.varQ]);
     if (dash) {
       const c = Object.fromEntries(dash.cards);
-      rows.unshift(['Current', pc(dash.done, dash.bins), dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
+      rows.unshift(['Current' + rn(dash), pc(dash.done, dash.bins), dash.done, dash.bins, c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty']]);
     }
   }
   box.innerHTML = `<div class="card"><b>📅 Monthly CC %</b>` + (monthErr ? `<p class="msg err">${esc(monthErr)}</p>` :
@@ -238,7 +241,7 @@ async function allStores() {
     let cells;
     try {
       const d = await api('getDashboard', [{ store: s.code }]), c = Object.fromEntries(d.cards);
-      cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%', c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'], d.tables.Changes.rows.length];
+      cells = [d.bins, d.done, (d.bins ? d.done * 100 / d.bins : 0).toFixed(1) + '%' + (d.round > 1 ? ' (R' + d.round + ')' : ''), c['Short Qty'], c['Damage Qty'], c['Sold Qty'], c['Variance Qty'], d.tables.Changes.rows.length];
       cells.forEach((v, k) => { sum[k] += Number(v) || 0; });
     } catch (e) { cells = [e.message]; failed++; }
     if (me !== run || picked || !$('allT')) return;

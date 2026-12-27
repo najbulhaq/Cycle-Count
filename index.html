@@ -118,7 +118,7 @@
 <script>
 let items = [];
 let scanHit = -1;
-let countedToday = [];
+let countedToday = [], recount = [];
 let allBins = [];
 let scanMode = 'sku';
 let binTimer = null;
@@ -134,7 +134,7 @@ function init(){
   google.script.run.withSuccessHandler(d=>{
     $('date').value = d.today;
     setNow('start');
-    countedToday = d.countedToday || [];
+    countedToday = d.countedToday || []; recount = d.recount || [];
     if(d.pickers.length){
       const s=$('pickerSel'); s.style.display='block';
       s.innerHTML='<option value="">— Select name —</option>'+d.pickers.map(p=>`<option>${esc(p)}</option>`).join('');
@@ -157,7 +157,7 @@ function renderBinOptions(){
   const list=q ? allBins.filter(b=>normBin(b).includes(q)) : allBins;
   const head = q ? `— ${list.length} bins match —` : '— Select bin —';
   $('bin').innerHTML='<option value="">'+head+'</option>'+
-    list.map(b=>`<option value="${esc(b)}">${esc(b)}${countedToday.includes(b)?'  ✓ (already counted)':''}</option>`).join('');
+    list.map(b=>`<option value="${esc(b)}">${esc(b)}${recount.includes(b)?'  ⚠ (recount needed)':countedToday.includes(b)?'  ✓ (already counted)':''}</option>`).join('');
   if(cur && list.includes(cur)) $('bin').value=cur;
 }
 function findBin(text){
@@ -189,7 +189,7 @@ function matchBin(text){
 }
 function pickBin(b){
   $('binSearch').value=b; renderBinOptions(); $('bin').value=b;
-  $('binStatus').innerHTML='✅ Bin found: <b>'+esc(b)+'</b>'+(countedToday.includes(b)?' (already counted)':'');
+  $('binStatus').innerHTML='✅ Bin found: <b>'+esc(b)+'</b>'+(recount.includes(b)?' ⚠ (recount needed)':countedToday.includes(b)?' (already counted)':'');
   if(navigator.vibrate) navigator.vibrate(60);
   loadBin();
 }
@@ -257,7 +257,7 @@ function submit(){
   const bad=items.find(i=>i.status==='NA' && (!i.reason || !(Number(i.issueQty)>0)));
   if(bad){showMsg('For Not Available SKUs, select Short/Damage/Sold and enter qty: '+(bad.code||bad.name),'err');return;}
   const over=items.find(i=>i.status==='NA' && Number(i.issueQty)>Number(i.qty));
-  if(over && !confirm((over.code||over.name)+': '+over.reason+' qty ('+over.issueQty+') is more than system qty ('+over.qty+'). Submit anyway?')) return;
+  if(over){showMsg(over.reason+' qty ('+over.issueQty+') cannot be more than system qty ('+over.qty+'): '+(over.code||over.name),'err');return;}
   const p={date:$('date').value, picker:picker(), start:$('start').value, end:$('end').value, bin:$('bin').value,
            items:items.map(i=>({name:i.name,code:i.code,barcode:i.barcode,qty:i.qty,status:i.status==='NA'?i.reason:i.status,issueQty:i.issueQty,remarks:i.remarks}))};
   if(!p.date||!p.picker||!p.start||!p.end||!p.bin){showMsg('Fill in Date, Picker Name, Start/End time and Bin.','err');return;}
@@ -267,6 +267,7 @@ function submit(){
   google.script.run.withSuccessHandler(r=>{
     showMsg(`✅ Submitted! Bin ${p.bin} · ${r.count} SKUs · ${r.short} not available (ID: ${r.id})`,'ok');
     if(!countedToday.includes(p.bin)) countedToday.push(p.bin);
+    recount=recount.filter(b=>b!==p.bin);
     $('binSearch').value=''; $('binStatus').textContent=''; $('bin').value=''; renderBinOptions();
     items=[]; $('skuCard').style.display='none'; $('end').value=''; setNow('start');
     btn.textContent='Submit Count'; updateProgress();
