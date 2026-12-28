@@ -415,7 +415,7 @@ function matchCode(text){
 }
 function onScanPhoto(input){
   const f=input.files&&input.files[0]; if(!f) return;
-  const mode=scanMode, st=$(mode==='bin'?'binStatus':mode==='info'?'infoStatus':mode==='move'?'mvStatus':'scanStatus');
+  const mode=scanMode, st=$(mode==='bin'?'binStatus':mode==='info'?'infoStatus':'scanStatus');
   st.textContent='🔎 Reading barcode…';
   const img=new Image();
   img.onload=async()=>{
@@ -433,7 +433,7 @@ function onScanPhoto(input){
         try{const r=await reader.decodeFromImageUrl(c.toDataURL('image/jpeg',0.9)); text=r.getText();}catch(e){}
       }
       if(!text){st.textContent='❌ Could not read the barcode. Take a close, straight and clear photo.';return;}
-      if(mode==='bin') matchBin(text); else if(mode==='info'){$('infoSearch').value=text; lookupInfo(text);} else if(mode==='move') moveScanned(text); else matchCode(text);
+      if(mode==='bin') matchBin(text); else if(mode==='info'){$('infoSearch').value=text; lookupInfo(text);} else matchCode(text);
     }finally{URL.revokeObjectURL(img.src);}
   };
   img.onerror=()=>{st.textContent='❌ Photo did not load. Try again.';};
